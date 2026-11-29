@@ -2,7 +2,7 @@
 // Canvas-ul R3F. Se încarcă exclusiv pe client (lazy, după montare) — vezi Viewer3D.tsx.
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import * as THREE from 'three';
 import type { FinishTarget, SceneDescription } from '@/domain';
 import {
@@ -17,7 +17,7 @@ import {
   topCamera,
 } from './sceneObjects';
 import { useResolvedTheme, type ResolvedTheme } from '@/lib/theme';
-import { AxisGizmo3D, type GizmoDragState } from './AxisGizmo3D';
+import { AxisGizmo3D, hasGizmoIntersection, type GizmoDragState } from './AxisGizmo3D';
 import { quantizeGizmoDeltaMm, type GizmoHandle } from './gizmoMath';
 import { MaterialCache } from './materialCache';
 
@@ -107,8 +107,12 @@ function Scene({
   snapStepMm = 10,
   onMovePreview,
   onMoveCommit,
+  onGizmoDraggingChange,
   theme,
-}: Props & { theme: ResolvedTheme }) {
+}: Props & {
+  onGizmoDraggingChange: (dragging: boolean) => void;
+  theme: ResolvedTheme;
+}) {
   const { camera, size, invalidate } = useThree();
   useEffect(() => invalidate(), [theme, invalidate]); // randare la cerere: fundalul se schimbă odată cu tema
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
@@ -254,41 +258,55 @@ function Scene({
   const activeDelta =
     selected && liveDeltaMm && liveDeltaMm.objectId === selected.id ? liveDeltaMm : null;
 
-  const handleGizmoPreview = (drag: GizmoDragState | null) => {
-    if (!drag || !selected) {
+  const handleGizmoDragging = useCallback(
+    (dragging: boolean) => {
+      setGizmoDragging(dragging);
+      onGizmoDraggingChange(dragging);
+    },
+    [onGizmoDraggingChange],
+  );
+
+  const handleGizmoPreview = useCallback(
+    (drag: GizmoDragState | null) => {
+      if (!drag || !selected) {
+        setLiveDeltaMm(null);
+        onMovePreview?.(null);
+        return;
+      }
+      const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
+        snapStepMm: drag.precise ? 1 : snapStepMm,
+        allowY: selectedAllowY,
+        minYDeltaMm: -selectedElevationMm,
+      });
+      setLiveDeltaMm({ objectId: selected.id, ...q });
+      onMovePreview?.({ ...q, handle: drag.handle });
+    },
+    [selected, snapStepMm, selectedAllowY, selectedElevationMm, onMovePreview],
+  );
+
+  const handleGizmoCommit = useCallback(
+    (drag: GizmoDragState) => {
       setLiveDeltaMm(null);
       onMovePreview?.(null);
-      return;
-    }
-    const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
-      snapStepMm: drag.precise ? 1 : snapStepMm,
-      allowY: selectedAllowY,
-      minYDeltaMm: -selectedElevationMm,
-    });
-    setLiveDeltaMm({ objectId: selected.id, ...q });
-    onMovePreview?.({ ...q, handle: drag.handle });
-  };
-
-  const handleGizmoCommit = (drag: GizmoDragState) => {
-    setLiveDeltaMm(null);
-    onMovePreview?.(null);
-    if (!selected) return;
-    const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
-      snapStepMm: drag.precise ? 1 : snapStepMm,
-      allowY: selectedAllowY,
-      minYDeltaMm: -selectedElevationMm,
-    });
-    if (q.dx !== 0 || q.dy !== 0 || q.dz !== 0) {
-      onMoveCommit?.(selected.id, q);
-    }
-  };
+      if (!selected) return;
+      const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
+        snapStepMm: drag.precise ? 1 : snapStepMm,
+        allowY: selectedAllowY,
+        minYDeltaMm: -selectedElevationMm,
+      });
+      if (q.dx !== 0 || q.dy !== 0 || q.dz !== 0) {
+        onMoveCommit?.(selected.id, q);
+      }
+    },
+    [selected, snapStepMm, selectedAllowY, selectedElevationMm, onMovePreview, onMoveCommit],
+  );
 
   const gizmoSize = selected
     ? Math.max(
-        0.45,
-        Math.min(1.15, Math.max(selected.size[0], selected.size[1], selected.size[2]) * 0.65),
+        0.55,
+        Math.min(1.8, Math.max(selected.size[0], selected.size[1], selected.size[2]) * 0.72),
       )
-    : 0.55;
+    : 0.6;
 
   return (
     <>
@@ -326,7 +344,7 @@ function Scene({
           material={mats.floors.get(f.id)}
           rotation={[-Math.PI / 2, 0, 0]}
           onClick={(e) => {
-            if (e.delta > 4) return;
+            if (e.delta > 4 || gizmoDragging || hasGizmoIntersection(e.intersections)) return;
             e.stopPropagation();
             onSelectSurface?.({ kind: 'roomFloor', roomId: f.roomId });
           }}
@@ -343,7 +361,7 @@ function Scene({
             geometry={w.geometry}
             material={mats.walls.get(w.id)}
             onClick={(e) => {
-              if (e.delta > 4) return;
+              if (e.delta > 4 || gizmoDragging || hasGizmoIntersection(e.intersections)) return;
               // grupele geometriei: 0 = fața stângă, 1 = dreapta; capetele/sus/jos nu sunt suprafețe finisabile
               const g = e.face?.materialIndex;
               if (g !== 0 && g !== 1) return;
@@ -378,7 +396,7 @@ function Scene({
             material={mats.objects.get(o.id)}
             userData={{ objectId: o.id }}
             onClick={(e) => {
-              if (e.delta > 4) return; // tragere de cameră, nu clic
+              if (e.delta > 4 || gizmoDragging || hasGizmoIntersection(e.intersections)) return; // tragere de cameră/gizmo, nu clic
               e.stopPropagation();
               onSelectObject?.(o.id);
             }}
@@ -413,7 +431,7 @@ function Scene({
           size={gizmoSize}
           allowY={selectedAllowY}
           allowXZ
-          onDraggingChange={setGizmoDragging}
+          onDraggingChange={handleGizmoDragging}
           onDragPreview={handleGizmoPreview}
           onDragCommit={handleGizmoCommit}
         />
@@ -438,6 +456,14 @@ function Scene({
 export default function ViewerCanvas(props: Props) {
   const { onContextLost, onContextRestored } = props;
   const theme = useResolvedTheme();
+  const gizmoActiveRef = useRef(false);
+  const suppressMissedUntilRef = useRef(0);
+
+  const handleGizmoDraggingChange = useCallback((dragging: boolean) => {
+    gizmoActiveRef.current = dragging;
+    suppressMissedUntilRef.current = Date.now() + 250;
+  }, []);
+
   return (
     <Canvas
       frameloop="demand"
@@ -457,11 +483,12 @@ export default function ViewerCanvas(props: Props) {
         });
       }}
       onPointerMissed={() => {
+        if (gizmoActiveRef.current || Date.now() < suppressMissedUntilRef.current) return;
         props.onSelectObject?.(null);
         props.onSelectSurface?.(null);
       }}
     >
-      <Scene {...props} theme={theme} />
+      <Scene {...props} onGizmoDraggingChange={handleGizmoDraggingChange} theme={theme} />
     </Canvas>
   );
 }

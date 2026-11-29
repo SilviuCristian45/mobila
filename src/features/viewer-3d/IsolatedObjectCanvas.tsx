@@ -2,7 +2,7 @@
 
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import * as THREE from 'three';
 import type { CustomAssembly } from '@/domain';
 import {
@@ -15,7 +15,7 @@ import {
 } from '@/catalog';
 import { useResolvedTheme, type ResolvedTheme } from '@/lib/theme';
 import { createAssemblyPartGeometry, resolveAssemblyMaterialLook } from './assemblyGeometry';
-import { AxisGizmo3D, type GizmoDragState } from './AxisGizmo3D';
+import { AxisGizmo3D, hasGizmoIntersection, type GizmoDragState } from './AxisGizmo3D';
 import { quantizeGizmoDeltaMm, type GizmoHandle } from './gizmoMath';
 import { MaterialCache } from './materialCache';
 
@@ -65,6 +65,7 @@ function AssemblyBoardMesh({
   colliding,
   displayMode,
   theme,
+  gizmoDragging = false,
   onSelectPart,
   onHoverPart,
 }: {
@@ -76,6 +77,7 @@ function AssemblyBoardMesh({
   colliding: boolean;
   displayMode: IsolatedDisplayMode;
   theme: ResolvedTheme;
+  gizmoDragging?: boolean;
   onSelectPart?: (partId: string | null) => void;
   onHoverPart?: (partId: string | null) => void;
 }) {
@@ -153,16 +155,18 @@ function AssemblyBoardMesh({
         material={material}
         userData={{ partId: part.partId }}
         onClick={(e) => {
-          if (e.delta > 4) return;
+          if (e.delta > 4 || gizmoDragging || hasGizmoIntersection(e.intersections)) return;
           e.stopPropagation();
           onSelectPart?.(part.partId);
         }}
         onPointerOver={(e) => {
+          if (gizmoDragging || hasGizmoIntersection(e.intersections)) return;
           e.stopPropagation();
           onHoverPart?.(part.partId);
           if (typeof document !== 'undefined') document.body.style.cursor = 'pointer';
         }}
         onPointerOut={(e) => {
+          if (gizmoDragging || hasGizmoIntersection(e.intersections)) return;
           e.stopPropagation();
           onHoverPart?.(null);
           if (typeof document !== 'undefined') document.body.style.cursor = 'auto';
@@ -301,7 +305,12 @@ function LegacyPieceMesh({
   );
 }
 
-function PieceScene(props: IsolatedCanvasProps & { theme: ResolvedTheme }) {
+function PieceScene(
+  props: IsolatedCanvasProps & {
+    onGizmoDraggingChange: (dragging: boolean) => void;
+    theme: ResolvedTheme;
+  },
+) {
   const {
     recipe,
     sizeMm,
@@ -322,6 +331,7 @@ function PieceScene(props: IsolatedCanvasProps & { theme: ResolvedTheme }) {
     collidingPartIds = [],
     onMovePart,
     onPartDragPreview,
+    onGizmoDraggingChange,
     theme,
   } = props;
 
@@ -417,36 +427,50 @@ function PieceScene(props: IsolatedCanvasProps & { theme: ResolvedTheme }) {
       ? livePartDelta
       : null;
 
-  const handlePartGizmoPreview = (drag: GizmoDragState | null) => {
-    if (!drag || !selectedPartObj) {
+  const handlePartGizmoDragging = useCallback(
+    (dragging: boolean) => {
+      setGizmoDragging(dragging);
+      onGizmoDraggingChange(dragging);
+    },
+    [onGizmoDraggingChange],
+  );
+
+  const handlePartGizmoPreview = useCallback(
+    (drag: GizmoDragState | null) => {
+      if (!drag || !selectedPartObj) {
+        setLivePartDelta(null);
+        onPartDragPreview?.(null);
+        return;
+      }
+      const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
+        snapStepMm: drag.precise ? 1 : 5,
+        allowY: true,
+        minYDeltaMm: -selectedPartObj.y,
+      });
+      setLivePartDelta({ partId: selectedPartObj.id, ...q });
+      onPartDragPreview?.({ ...q, handle: drag.handle });
+    },
+    [selectedPartObj, onPartDragPreview],
+  );
+
+  const handlePartGizmoCommit = useCallback(
+    (drag: GizmoDragState) => {
       setLivePartDelta(null);
       onPartDragPreview?.(null);
-      return;
-    }
-    const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
-      snapStepMm: drag.precise ? 1 : 5,
-      allowY: true,
-      minYDeltaMm: -selectedPartObj.y,
-    });
-    setLivePartDelta({ partId: selectedPartObj.id, ...q });
-    onPartDragPreview?.({ ...q, handle: drag.handle });
-  };
+      if (!selectedPartObj) return;
+      const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
+        snapStepMm: drag.precise ? 1 : 5,
+        allowY: true,
+        minYDeltaMm: -selectedPartObj.y,
+      });
+      if (q.dx !== 0 || q.dy !== 0 || q.dz !== 0) {
+        onMovePart?.(selectedPartObj.id, q);
+      }
+    },
+    [selectedPartObj, onPartDragPreview, onMovePart],
+  );
 
-  const handlePartGizmoCommit = (drag: GizmoDragState) => {
-    setLivePartDelta(null);
-    onPartDragPreview?.(null);
-    if (!selectedPartObj) return;
-    const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
-      snapStepMm: drag.precise ? 1 : 5,
-      allowY: true,
-      minYDeltaMm: -selectedPartObj.y,
-    });
-    if (q.dx !== 0 || q.dy !== 0 || q.dz !== 0) {
-      onMovePart?.(selectedPartObj.id, q);
-    }
-  };
-
-  const partGizmoSize = Math.max(0.28, Math.min(0.65, Math.max(dims[0], dims[1], dims[2]) * 0.28));
+  const partGizmoSize = Math.max(0.32, Math.min(0.85, Math.max(dims[0], dims[1], dims[2]) * 0.34));
 
   return (
     <>
@@ -490,6 +514,7 @@ function PieceScene(props: IsolatedCanvasProps & { theme: ResolvedTheme }) {
               colliding={collidingSet.has(part.partId)}
               displayMode={displayMode}
               theme={theme}
+              gizmoDragging={gizmoDragging}
               onSelectPart={onSelectPart}
               onHoverPart={onHoverPart}
             />
@@ -504,7 +529,7 @@ function PieceScene(props: IsolatedCanvasProps & { theme: ResolvedTheme }) {
               size={partGizmoSize}
               allowY
               allowXZ
-              onDraggingChange={setGizmoDragging}
+              onDraggingChange={handlePartGizmoDragging}
               onDragPreview={handlePartGizmoPreview}
               onDragCommit={handlePartGizmoCommit}
             />
@@ -540,15 +565,26 @@ function PieceScene(props: IsolatedCanvasProps & { theme: ResolvedTheme }) {
 
 export default function IsolatedObjectCanvas(props: IsolatedCanvasProps) {
   const theme = useResolvedTheme();
+  const gizmoActiveRef = useRef(false);
+  const suppressMissedUntilRef = useRef(0);
+
+  const handleGizmoDraggingChange = useCallback((dragging: boolean) => {
+    gizmoActiveRef.current = dragging;
+    suppressMissedUntilRef.current = Date.now() + 250;
+  }, []);
+
   return (
     <Canvas
       frameloop="demand"
       dpr={[1, 1.5]}
       camera={{ position: [2.2, 1.8, 2.8], fov: 42 }}
       gl={{ antialias: true, preserveDrawingBuffer: true }}
-      onPointerMissed={() => props.onSelectPart?.(null)}
+      onPointerMissed={() => {
+        if (gizmoActiveRef.current || Date.now() < suppressMissedUntilRef.current) return;
+        props.onSelectPart?.(null);
+      }}
     >
-      <PieceScene {...props} theme={theme} />
+      <PieceScene {...props} onGizmoDraggingChange={handleGizmoDraggingChange} theme={theme} />
     </Canvas>
   );
 }
