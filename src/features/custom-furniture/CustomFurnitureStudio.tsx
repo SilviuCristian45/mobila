@@ -108,6 +108,7 @@ export interface CustomPreviewProps {
   explodePct?: number;
   displayMode?: CustomDisplayMode;
   collidingPartIds?: readonly string[];
+  onMovePart?: (partId: string, delta: { dx: number; dy: number; dz: number }) => void;
 }
 
 type ConfigTab = 'structure' | 'materials' | 'cutlist';
@@ -892,6 +893,22 @@ export function CustomFurnitureStudio({
           explodePct,
           displayMode,
           collidingPartIds,
+          onMovePart: editable
+            ? (partId, delta) => {
+                mutateAssembly((cur) => {
+                  const p = cur.parts.find((x) => x.id === partId);
+                  if (!p) return cur;
+                  const moved = {
+                    ...p,
+                    x: Math.max(0, Math.min(6000, p.x + delta.dx)),
+                    y: Math.max(0, Math.min(6000, p.y + delta.dy)),
+                    z: Math.max(0, Math.min(6000, p.z + delta.dz)),
+                  };
+                  const finalPart = snapEnabled ? snapAssemblyPart(cur, moved).part : moved;
+                  return updateAssemblyPart(cur, partId, finalPart);
+                });
+              }
+            : undefined,
         })}
 
         {/* Avertisment coliziuni cu acțiune rapidă „Ajustează automat” */}

@@ -8,6 +8,7 @@ import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { Spinner } from '@/ui/feedback';
 import { Export3DLoadingOverlay, Export3DMenu, type ExportMenuOptions } from './Export3DMenu';
 import type { Export3DFormat, Export3DStage } from './export3d';
+import type { GizmoHandle } from './gizmoMath';
 import type {
   IsolatedCanvasProps,
   IsolatedDisplayMode,
@@ -103,11 +104,18 @@ export function IsolatedObjectViewer({
   explodePct = 0,
   displayMode = 'solid',
   collidingPartIds = [],
+  onMovePart,
 }: IsolatedCanvasProps & { pieceName?: string }) {
   const webgl = useSyncExternalStore(subscribeNever, webglStatus, () => 'checking' as const);
   const [exportStage, setExportStage] = useState<Export3DStage | null>(null);
   const [exportFormat, setExportFormat] = useState<Export3DFormat | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [dragPreview, setDragPreview] = useState<{
+    dx: number;
+    dy: number;
+    dz: number;
+    handle: GizmoHandle;
+  } | null>(null);
 
   const selectedPart = useMemo(
     () =>
@@ -222,6 +230,8 @@ export function IsolatedObjectViewer({
               displayMode={displayMode}
               showDimensions={showDimensions}
               collidingPartIds={collidingPartIds}
+              onMovePart={onMovePart}
+              onPartDragPreview={setDragPreview}
             />
           </Suspense>
         </ErrorBoundary>
@@ -262,6 +272,30 @@ export function IsolatedObjectViewer({
               ) : null}
             </div>
           ) : null}
+        </div>
+      ) : null}
+
+      {/* Badge live la tragerea unei plăci pe săgețile 3D stil Unity */}
+      {dragPreview ? (
+        <div
+          role="status"
+          data-testid="puzzle-gizmo-hud"
+          className="pointer-events-none absolute top-14 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-teal-600/40 bg-surface/95 px-3 py-1 text-xs font-medium tabular-nums text-stone-900 shadow-md backdrop-blur-md"
+        >
+          <span className="font-semibold text-teal-800">
+            {dragPreview.handle === 'x'
+              ? 'Axă X'
+              : dragPreview.handle === 'y'
+                ? 'Axă Y'
+                : dragPreview.handle === 'z'
+                  ? 'Axă Z'
+                  : 'Plan X+Z'}
+          </span>
+          <span>
+            ΔX {dragPreview.dx >= 0 ? `+${dragPreview.dx}` : dragPreview.dx} · ΔY{' '}
+            {dragPreview.dy >= 0 ? `+${dragPreview.dy}` : dragPreview.dy} · ΔZ{' '}
+            {dragPreview.dz >= 0 ? `+${dragPreview.dz}` : dragPreview.dz} mm
+          </span>
         </div>
       ) : null}
 

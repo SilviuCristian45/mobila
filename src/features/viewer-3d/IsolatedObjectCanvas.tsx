@@ -15,6 +15,8 @@ import {
 } from '@/catalog';
 import { useResolvedTheme, type ResolvedTheme } from '@/lib/theme';
 import { createAssemblyPartGeometry, resolveAssemblyMaterialLook } from './assemblyGeometry';
+import { AxisGizmo3D, type GizmoDragState } from './AxisGizmo3D';
+import { quantizeGizmoDeltaMm, type GizmoHandle } from './gizmoMath';
 import { MaterialCache } from './materialCache';
 
 export type IsolatedViewPreset = 'perspective' | 'front' | 'back' | 'left' | 'right' | 'top';
@@ -45,11 +47,18 @@ export interface IsolatedCanvasProps {
   showDimensions?: boolean;
   /** Plăci cu coliziune detectată (conturate cu roșu). */
   collidingPartIds?: readonly string[];
+  /** Callback la mutarea unei plăci cu săgețile 3D stil Unity (delta în mm). */
+  onMovePart?: (partId: string, delta: { dx: number; dy: number; dz: number }) => void;
+  /** Deplasarea live (pentru HUD din IsolatedObjectViewer). */
+  onPartDragPreview?: (
+    preview: { dx: number; dy: number; dz: number; handle: GizmoHandle } | null,
+  ) => void;
 }
 
 /** O primitivă interactivă dintr-un `CustomAssembly`, cu material PBR, selecție, hover și contur coliziune. */
 function AssemblyBoardMesh({
   part,
+  dragOffset = [0, 0, 0],
   materialCache,
   selected,
   hovered,
@@ -60,6 +69,7 @@ function AssemblyBoardMesh({
   onHoverPart,
 }: {
   part: AssemblyRenderPart;
+  dragOffset?: readonly [number, number, number];
   materialCache: MaterialCache;
   selected: boolean;
   hovered: boolean;
@@ -131,7 +141,13 @@ function AssemblyBoardMesh({
   const edgeOpacity = colliding || selected ? 0.95 : hovered ? 0.78 : 0.32;
 
   return (
-    <group position={[part.center[0], part.center[1], part.center[2]]}>
+    <group
+      position={[
+        part.center[0] + dragOffset[0],
+        part.center[1] + dragOffset[1],
+        part.center[2] + dragOffset[2],
+      ]}
+    >
       <mesh
         geometry={geometry}
         material={material}
@@ -304,12 +320,21 @@ function PieceScene(props: IsolatedCanvasProps & { theme: ResolvedTheme }) {
     displayMode = 'solid',
     showDimensions = true,
     collidingPartIds = [],
+    onMovePart,
+    onPartDragPreview,
     theme,
   } = props;
 
   const { camera, invalidate } = useThree();
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const [materialCache] = useState(() => new MaterialCache());
+  const [gizmoDragging, setGizmoDragging] = useState(false);
+  const [livePartDelta, setLivePartDelta] = useState<{
+    partId: string;
+    dx: number;
+    dy: number;
+    dz: number;
+  } | null>(null);
   useEffect(() => () => materialCache.clear(), [materialCache]);
 
   const effectiveSize = assembly ? assembly.size : sizeMm;
@@ -364,6 +389,65 @@ function PieceScene(props: IsolatedCanvasProps & { theme: ResolvedTheme }) {
 
   const floorSize = Math.max(4, Math.max(dims[0], dims[2]) * 2.6);
 
+  // Centrul piesei selectate pentru gizmo-ul 3D stil Unity (doar când nu suntem în mod explodat)
+  const selectedPartObj = useMemo(
+    () =>
+      assembly && selectedPartId
+        ? (assembly.parts.find((p) => p.id === selectedPartId) ?? null)
+        : null,
+    [assembly, selectedPartId],
+  );
+  const selectedPartCenter = useMemo<readonly [number, number, number] | null>(() => {
+    if (!renderParts || !selectedPartId) return null;
+    const matched = renderParts.filter((rp) => rp.partId === selectedPartId);
+    if (matched.length === 0) return null;
+    let sx = 0;
+    let sy = 0;
+    let sz = 0;
+    for (const m of matched) {
+      sx += m.center[0];
+      sy += m.center[1];
+      sz += m.center[2];
+    }
+    return [sx / matched.length, sy / matched.length, sz / matched.length] as const;
+  }, [renderParts, selectedPartId]);
+
+  const activePartDelta =
+    selectedPartId && livePartDelta && livePartDelta.partId === selectedPartId
+      ? livePartDelta
+      : null;
+
+  const handlePartGizmoPreview = (drag: GizmoDragState | null) => {
+    if (!drag || !selectedPartObj) {
+      setLivePartDelta(null);
+      onPartDragPreview?.(null);
+      return;
+    }
+    const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
+      snapStepMm: drag.precise ? 1 : 5,
+      allowY: true,
+      minYDeltaMm: -selectedPartObj.y,
+    });
+    setLivePartDelta({ partId: selectedPartObj.id, ...q });
+    onPartDragPreview?.({ ...q, handle: drag.handle });
+  };
+
+  const handlePartGizmoCommit = (drag: GizmoDragState) => {
+    setLivePartDelta(null);
+    onPartDragPreview?.(null);
+    if (!selectedPartObj) return;
+    const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
+      snapStepMm: drag.precise ? 1 : 5,
+      allowY: true,
+      minYDeltaMm: -selectedPartObj.y,
+    });
+    if (q.dx !== 0 || q.dy !== 0 || q.dz !== 0) {
+      onMovePart?.(selectedPartObj.id, q);
+    }
+  };
+
+  const partGizmoSize = Math.max(0.28, Math.min(0.65, Math.max(dims[0], dims[1], dims[2]) * 0.28));
+
   return (
     <>
       <color attach="background" args={[theme === 'dark' ? '#171614' : '#f4f3ef']} />
@@ -391,6 +475,15 @@ function PieceScene(props: IsolatedCanvasProps & { theme: ResolvedTheme }) {
             <AssemblyBoardMesh
               key={`${part.partId}-${idx}`}
               part={part}
+              dragOffset={
+                activePartDelta && activePartDelta.partId === part.partId
+                  ? [
+                      activePartDelta.dx / 1000,
+                      activePartDelta.dy / 1000,
+                      activePartDelta.dz / 1000,
+                    ]
+                  : [0, 0, 0]
+              }
               materialCache={materialCache}
               selected={selectedPartId === part.partId}
               hovered={hoveredPartId === part.partId}
@@ -401,6 +494,21 @@ function PieceScene(props: IsolatedCanvasProps & { theme: ResolvedTheme }) {
               onHoverPart={onHoverPart}
             />
           ))}
+          {selectedPartCenter && selectedPartObj && onMovePart && explodePct === 0 ? (
+            <AxisGizmo3D
+              position={[
+                selectedPartCenter[0] + (activePartDelta ? activePartDelta.dx / 1000 : 0),
+                selectedPartCenter[1] + (activePartDelta ? activePartDelta.dy / 1000 : 0),
+                selectedPartCenter[2] + (activePartDelta ? activePartDelta.dz / 1000 : 0),
+              ]}
+              size={partGizmoSize}
+              allowY
+              allowXZ
+              onDraggingChange={setGizmoDragging}
+              onDragPreview={handlePartGizmoPreview}
+              onDragCommit={handlePartGizmoCommit}
+            />
+          ) : null}
         </group>
       ) : (
         <LegacyPieceMesh
@@ -420,6 +528,7 @@ function PieceScene(props: IsolatedCanvasProps & { theme: ResolvedTheme }) {
       <OrbitControls
         ref={controls}
         makeDefault
+        enabled={!gizmoDragging}
         enableDamping={false}
         maxPolarAngle={Math.PI / 2 - 0.02}
         minDistance={0.35}

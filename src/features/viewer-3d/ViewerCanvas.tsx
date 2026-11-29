@@ -17,6 +17,8 @@ import {
   topCamera,
 } from './sceneObjects';
 import { useResolvedTheme, type ResolvedTheme } from '@/lib/theme';
+import { AxisGizmo3D, type GizmoDragState } from './AxisGizmo3D';
+import { quantizeGizmoDeltaMm, type GizmoHandle } from './gizmoMath';
 import { MaterialCache } from './materialCache';
 
 const SELECT_COLOR = '#0f766e';
@@ -63,6 +65,20 @@ interface Props {
   onSelectSurface?: (s: FinishTarget | null) => void;
   /** Pentru teste/măsurători: statistici ale cache-ului de materiale. */
   onCache?: (c: MaterialCache) => void;
+  /** Activează gizmo-ul 3D de translație (săgeți stil Unity) pe obiectul selectat. */
+  canMoveSelected?: boolean;
+  /** Permite mutarea pe verticală (Y) pentru obiectul selectat (ex. obiecte montate pe perete). */
+  selectedAllowY?: boolean;
+  /** Elevația curentă (mm) a obiectului selectat (împiedică coborârea sub podea). */
+  selectedElevationMm?: number;
+  /** Pasul implicit de snap la tragere (mm; cu Shift se trece la 1 mm). */
+  snapStepMm?: number;
+  /** Raportează deplasarea live în mm (pentru badge-ul HUD din Viewer3D). */
+  onMovePreview?: (
+    delta: { dx: number; dy: number; dz: number; handle: GizmoHandle } | null,
+  ) => void;
+  /** Confirmă mutarea finală în mm la eliberarea mouse-ului. */
+  onMoveCommit?: (objectId: string, delta: { dx: number; dy: number; dz: number }) => void;
 }
 
 function applyPose(cam: THREE.PerspectiveCamera, p: CameraPose) {
@@ -85,11 +101,24 @@ function Scene({
   selectedSurface = null,
   onSelectSurface,
   onCache,
+  canMoveSelected = false,
+  selectedAllowY = false,
+  selectedElevationMm = 0,
+  snapStepMm = 10,
+  onMovePreview,
+  onMoveCommit,
   theme,
 }: Props & { theme: ResolvedTheme }) {
   const { camera, size, invalidate } = useThree();
   useEffect(() => invalidate(), [theme, invalidate]); // randare la cerere: fundalul se schimbă odată cu tema
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
+  const [gizmoDragging, setGizmoDragging] = useState(false);
+  const [liveDeltaMm, setLiveDeltaMm] = useState<{
+    objectId: string;
+    dx: number;
+    dy: number;
+    dz: number;
+  } | null>(null);
   const [cache] = useState(() => new GeometryCache());
   const objects = useMemo(() => buildSceneObjects(scene, cache), [scene, cache]);
   useEffect(() => () => objects.dispose(), [objects]);
@@ -222,6 +251,45 @@ function Scene({
     return { cx, cz, w, d };
   }, [hasExterior, objects.bounds]);
 
+  const activeDelta =
+    selected && liveDeltaMm && liveDeltaMm.objectId === selected.id ? liveDeltaMm : null;
+
+  const handleGizmoPreview = (drag: GizmoDragState | null) => {
+    if (!drag || !selected) {
+      setLiveDeltaMm(null);
+      onMovePreview?.(null);
+      return;
+    }
+    const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
+      snapStepMm: drag.precise ? 1 : snapStepMm,
+      allowY: selectedAllowY,
+      minYDeltaMm: -selectedElevationMm,
+    });
+    setLiveDeltaMm({ objectId: selected.id, ...q });
+    onMovePreview?.({ ...q, handle: drag.handle });
+  };
+
+  const handleGizmoCommit = (drag: GizmoDragState) => {
+    setLiveDeltaMm(null);
+    onMovePreview?.(null);
+    if (!selected) return;
+    const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
+      snapStepMm: drag.precise ? 1 : snapStepMm,
+      allowY: selectedAllowY,
+      minYDeltaMm: -selectedElevationMm,
+    });
+    if (q.dx !== 0 || q.dy !== 0 || q.dz !== 0) {
+      onMoveCommit?.(selected.id, q);
+    }
+  };
+
+  const gizmoSize = selected
+    ? Math.max(
+        0.45,
+        Math.min(1.15, Math.max(selected.size[0], selected.size[1], selected.size[2]) * 0.65),
+      )
+    : 0.55;
+
   return (
     <>
       <color
@@ -292,21 +360,31 @@ function Scene({
           </lineSegments>
         </group>
       ))}
-      {objects.objects.map((o) => (
-        <mesh
-          key={o.id}
-          geometry={o.geometry}
-          position={o.position}
-          rotation={[0, o.rotationY, 0]}
-          material={mats.objects.get(o.id)}
-          userData={{ objectId: o.id }}
-          onClick={(e) => {
-            if (e.delta > 4) return; // tragere de cameră, nu clic
-            e.stopPropagation();
-            onSelectObject?.(o.id);
-          }}
-        />
-      ))}
+      {objects.objects.map((o) => {
+        const off = activeDelta && activeDelta.objectId === o.id ? activeDelta : null;
+        const pos: [number, number, number] = off
+          ? [
+              o.position[0] + off.dx / 1000,
+              o.position[1] + off.dy / 1000,
+              o.position[2] + off.dz / 1000,
+            ]
+          : o.position;
+        return (
+          <mesh
+            key={o.id}
+            geometry={o.geometry}
+            position={pos}
+            rotation={[0, o.rotationY, 0]}
+            material={mats.objects.get(o.id)}
+            userData={{ objectId: o.id }}
+            onClick={(e) => {
+              if (e.delta > 4) return; // tragere de cameră, nu clic
+              e.stopPropagation();
+              onSelectObject?.(o.id);
+            }}
+          />
+        );
+      })}
       {outline ? (
         <lineSegments geometry={outline}>
           <lineBasicMaterial color={SELECT_COLOR} depthTest={false} />
@@ -316,18 +394,34 @@ function Scene({
         <lineSegments
           geometry={selectionEdges}
           position={[
-            selected.position[0],
-            selected.position[1] + selected.size[1] / 2,
-            selected.position[2],
+            selected.position[0] + (activeDelta ? activeDelta.dx / 1000 : 0),
+            selected.position[1] + selected.size[1] / 2 + (activeDelta ? activeDelta.dy / 1000 : 0),
+            selected.position[2] + (activeDelta ? activeDelta.dz / 1000 : 0),
           ]}
           rotation={[0, selected.rotationY, 0]}
         >
           <lineBasicMaterial color={SELECT_COLOR} depthTest={false} />
         </lineSegments>
       ) : null}
+      {selected && canMoveSelected ? (
+        <AxisGizmo3D
+          position={[
+            selected.position[0] + (activeDelta ? activeDelta.dx / 1000 : 0),
+            selected.position[1] + selected.size[1] / 2 + (activeDelta ? activeDelta.dy / 1000 : 0),
+            selected.position[2] + (activeDelta ? activeDelta.dz / 1000 : 0),
+          ]}
+          size={gizmoSize}
+          allowY={selectedAllowY}
+          allowXZ
+          onDraggingChange={setGizmoDragging}
+          onDragPreview={handleGizmoPreview}
+          onDragCommit={handleGizmoCommit}
+        />
+      ) : null}
       <OrbitControls
         ref={controls}
         makeDefault
+        enabled={!gizmoDragging}
         enableDamping={false}
         maxPolarAngle={Math.PI / 2 - 0.02}
         minDistance={0.5}

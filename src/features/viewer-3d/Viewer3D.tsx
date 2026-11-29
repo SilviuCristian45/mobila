@@ -3,13 +3,16 @@
 import { Suspense, lazy, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   InvalidDocumentError,
+  updateObject,
   type FinishTarget,
+  type ObjectPatch,
   type ProjectDocument,
   type SceneDescription,
 } from '@/domain';
 import { resolveRecipe } from '@/catalog';
 import { downloadBlob, export3dFileName } from '@/lib/download';
 import { selectScene } from '@/state/selectors';
+import type { ProjectSession } from '@/state/session';
 import { Button } from '@/ui/Button';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { Alert, Spinner } from '@/ui/feedback';
@@ -24,6 +27,7 @@ import {
 } from '@/ui/icons';
 import { Export3DLoadingOverlay, Export3DMenu, type ExportMenuOptions } from './Export3DMenu';
 import type { Export3DFormat, Export3DStage } from './export3d';
+import type { GizmoHandle } from './gizmoMath';
 import type { SceneStats } from './ViewerCanvas';
 import { webglAvailable } from './webgl';
 
@@ -81,6 +85,8 @@ const railBtn = (active: boolean) =>
  */
 export function Viewer3D({
   doc,
+  session,
+  editable = false,
   selectedObjectId = null,
   onSelectObject,
   selectedSurface = null,
@@ -92,6 +98,8 @@ export function Viewer3D({
   leftDrawerRef,
 }: {
   doc: ProjectDocument;
+  session?: ProjectSession;
+  editable?: boolean;
   selectedObjectId?: string | null;
   onSelectObject?: (id: string | null) => void;
   selectedSurface?: FinishTarget | null;
@@ -115,6 +123,38 @@ export function Viewer3D({
   const [exportStage, setExportStage] = useState<Export3DStage | null>(null);
   const [exportFormat, setExportFormat] = useState<Export3DFormat | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [movePreview, setMovePreview] = useState<{
+    dx: number;
+    dy: number;
+    dz: number;
+    handle: GizmoHandle;
+  } | null>(null);
+
+  const selectedObj = selectedObjectId ? (doc.objects[selectedObjectId] ?? null) : null;
+  const selectedItem = selectedObj
+    ? (doc.catalogSnapshot.items[selectedObj.catalogItemId] ?? null)
+    : null;
+  const canMoveIn3D = Boolean(editable && session && selectedObj);
+  const selectedAllowY = selectedItem ? selectedItem.mounting !== 'floor' : false;
+
+  const handleCommitMove3D = (objectId: string, delta: { dx: number; dy: number; dz: number }) => {
+    if (!session || !editable) return;
+    session.apply('Mută obiectul în 3D', (d) => {
+      const obj = d.objects[objectId];
+      if (!obj) return { ok: false, error: 'Obiectul nu mai există.' };
+      const item = d.catalogSnapshot.items[obj.catalogItemId];
+      const patch: ObjectPatch = {
+        position: {
+          x: obj.position.x + delta.dx,
+          y: obj.position.y + delta.dz,
+        },
+      };
+      if (delta.dy !== 0 && item && item.mounting !== 'floor') {
+        patch.elevationMm = Math.max(0, obj.elevationMm + delta.dy);
+      }
+      return updateObject(d, objectId, patch);
+    });
+  };
 
   const empty =
     result.ok &&
@@ -348,6 +388,12 @@ export function Viewer3D({
                     onSelectObject={onSelectObject}
                     selectedSurface={selectedSurface}
                     onSelectSurface={onSelectSurface}
+                    canMoveSelected={canMoveIn3D}
+                    selectedAllowY={selectedAllowY}
+                    selectedElevationMm={selectedObj?.elevationMm ?? 0}
+                    snapStepMm={Math.min(50, Math.max(10, Math.round(doc.settings.gridMm / 2)))}
+                    onMovePreview={setMovePreview}
+                    onMoveCommit={handleCommitMove3D}
                   />
                 </Suspense>
               </RenderBoundary>
@@ -387,6 +433,35 @@ export function Viewer3D({
             </>
           )}
 
+          {/* Badge live la tragerea pe săgețile 3D (stil Unity) */}
+          {movePreview ? (
+            <div
+              role="status"
+              data-testid="viewer3d-gizmo-hud"
+              className="pointer-events-none absolute top-14 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-teal-600/40 bg-surface/95 px-3 py-1 text-xs font-medium tabular-nums text-stone-900 shadow-md backdrop-blur-md"
+            >
+              <span className="font-semibold text-teal-800">
+                {movePreview.handle === 'x'
+                  ? 'Axă X'
+                  : movePreview.handle === 'y'
+                    ? 'Axă Y (Elevație)'
+                    : movePreview.handle === 'z'
+                      ? 'Axă Z'
+                      : 'Plan X+Z'}
+              </span>
+              <span>
+                ΔX {movePreview.dx >= 0 ? `+${movePreview.dx}` : movePreview.dx} mm · ΔZ{' '}
+                {movePreview.dz >= 0 ? `+${movePreview.dz}` : movePreview.dz} mm
+                {selectedAllowY
+                  ? ` · ΔY ${movePreview.dy >= 0 ? `+${movePreview.dy}` : movePreview.dy} mm`
+                  : ''}
+              </span>
+              <span className="hidden text-[10px] text-stone-500 sm:inline">
+                (Shift = 1 mm · Esc = anulează)
+              </span>
+            </div>
+          ) : null}
+
           {/* Floating Bottom-Left Micro-Badge */}
           <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex flex-col gap-1.5">
             {placeholders > 0 ? (
@@ -404,7 +479,9 @@ export function Viewer3D({
               className="w-fit rounded-full border border-stone-200/80 bg-surface/85 px-3 py-1 text-[11px] text-stone-600 shadow-xs backdrop-blur-md"
               data-testid="viewer3d-hint"
             >
-              Drag: rotește · Scroll: zoom · Click dreapta: pan · Click pe suprafață: materiale
+              {editable
+                ? 'Click pe obiect: săgeți mutare 3D (Shift = 1 mm) · Drag: rotește · Scroll: zoom'
+                : 'Drag: rotește · Scroll: zoom · Click dreapta: pan · Click pe suprafață: materiale'}
             </span>
           </div>
 

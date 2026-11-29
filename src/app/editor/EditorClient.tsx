@@ -300,6 +300,8 @@ function Workspace({
       ) : (
         <Viewer3D
           doc={state.doc}
+          session={session}
+          editable={!state.readOnly && !state.conflict && state.status !== 'closed'}
           selectedObjectId={selected}
           onSelectObject={selectObject}
           selectedSurface={surface}
