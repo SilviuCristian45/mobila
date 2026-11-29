@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RevisionConflictError, StorageError } from '@/persistence/errors';
 import { SNAPSHOTS_KEPT } from '@/persistence/repository';
+import { MIGRATIONS } from '@/domain/io';
 import { studioProject } from '../reference/projects';
 import { FakeClock, FakeLockProvider, openTab, quotaError, uniqueDbName } from '../helpers/env';
 
@@ -34,7 +35,7 @@ describe('crearea, listarea și încărcarea proiectelor', () => {
         name: 'studio',
         createdAt: doc.createdAt,
         updatedAt: NOW,
-        schemaVersion: 1,
+        schemaVersion: 2,
         revision: 1,
         counts: { rooms: 2, objects: 2 },
       },
@@ -178,7 +179,7 @@ describe('documente invalide în stocare: raportate controlat, nu șterse, nu bl
         'integrity',
       ],
       ['alt-id', { ...good, id: 'altceva' }, 'integrity'],
-      ['versiune-noua', { ...good, id: 'versiune-noua', schemaVersion: 2 }, 'version'],
+      ['versiune-noua', { ...good, id: 'versiune-noua', schemaVersion: 99 }, 'version'],
       ['migrare-lipsa', { ...good, id: 'migrare-lipsa', schemaVersion: 0 }, 'migrate'],
     ];
     for (const [id, data] of cases) await putRaw(t, id, data);
@@ -230,6 +231,7 @@ describe('copii de siguranță (snapshots)', () => {
 describe('migrarea la încărcare (registru injectat; formatul real v1 nu are încă migrări)', () => {
   it('v0 → v1: documentul se întoarce migrat, iar originalul brut se arhivează ca „pre-migration”', async () => {
     const migrations = {
+      ...MIGRATIONS,
       0: (raw: Record<string, unknown>) => {
         const s = { ...(raw.settings as Record<string, unknown>) };
         s.defaultVatBp = Math.round(Number(s.vat) * 100);

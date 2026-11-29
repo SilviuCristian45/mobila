@@ -11,7 +11,7 @@ import { stableHash } from '../hash';
 
 export { stableHash };
 import { resolveLook, type SurfaceLook } from '../finishes';
-import type { ObjectFinishSlot, ProjectDocument } from '../schema';
+import type { CustomAssembly, ObjectFinishSlot, ProjectDocument } from '../schema';
 
 export interface Prism {
   id: string;
@@ -49,6 +49,8 @@ export interface BoxDesc {
   recipe: { id: string; version: number } | null;
   /** Finisajele zonelor obiectului: zonă → cheia aspectului din `looks`. */
   slots: Partial<Record<ObjectFinishSlot, string>>;
+  /** Ansamblu placă-cu-placă pentru mobilă la comandă, dacă există. */
+  customAssembly?: CustomAssembly;
 }
 export interface SceneDescription {
   prisms: Prism[];
@@ -196,6 +198,7 @@ export function buildScene(doc: ProjectDocument, geometry?: GeometryModel): Scen
         colorHex: o.colorHex ?? item?.defaultColorHex ?? '#bbbbbb',
         recipe: item ? { id: item.recipe.id, version: item.recipe.version } : null,
         slots,
+        ...(o.customAssembly ? { customAssembly: o.customAssembly } : {}),
       };
     });
 
@@ -228,7 +231,16 @@ export function geometrySignature(scene: SceneDescription): string {
     prisms: scene.prisms.map((p) => [strip(p.polygon), p.y0, p.y1, p.left, p.right]).sort(order),
     floors: scene.floors.map((f) => [strip(f.polygon), f.colorHex, f.look]).sort(order),
     boxes: scene.boxes
-      .map((b) => [b.center, b.size, b.rotationY, b.colorHex, b.recipe, b.params, b.slots])
+      .map((b) => [
+        b.center,
+        b.size,
+        b.rotationY,
+        b.colorHex,
+        b.recipe,
+        b.params,
+        b.slots,
+        b.customAssembly ?? null,
+      ])
       .sort(order),
   });
 }

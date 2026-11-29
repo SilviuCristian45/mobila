@@ -1,8 +1,8 @@
 'use client';
 
 import { useMemo } from 'react';
-import type { CatalogItem } from '@/domain';
-import { buildParts, buildPreview, type Params, type SlotLooks } from '@/catalog';
+import type { CatalogItem, CustomAssembly } from '@/domain';
+import { assemblyToParts, buildParts, buildPreview, type Params, type SlotLooks } from '@/catalog';
 
 /**
  * Miniatură izometrică (SVG) a unui obiect, generată din aceeași rețetă ca scena 3D. Nu folosește WebGL, deci o listă cu
@@ -14,6 +14,7 @@ export function ItemPreview({
   params,
   colorHex,
   slots,
+  customAssembly,
   px = 72,
 }: {
   item: Pick<CatalogItem, 'recipe' | 'defaultSize' | 'defaultColorHex' | 'paramSpecs' | 'name'>;
@@ -22,10 +23,15 @@ export function ItemPreview({
   colorHex?: string;
   /** Finisajele zonelor (din materialele aplicate), ca previzualizarea să le arate. */
   slots?: SlotLooks;
+  customAssembly?: CustomAssembly;
   px?: number;
 }) {
   const s = size ?? item.defaultSize;
   const preview = useMemo(() => {
+    if (customAssembly && customAssembly.parts.length > 0) {
+      const parts = assemblyToParts(customAssembly);
+      return buildPreview(parts, colorHex ?? item.defaultColorHex ?? '#bbbbbb', 100, slots);
+    }
     const p: Params =
       params ?? Object.fromEntries(Object.entries(item.paramSpecs).map(([k, v]) => [k, v.default]));
     const { parts } = buildParts(
@@ -34,7 +40,7 @@ export function ItemPreview({
       p,
     );
     return buildPreview(parts, colorHex ?? item.defaultColorHex ?? '#bbbbbb', 100, slots);
-  }, [item, s.widthMm, s.heightMm, s.depthMm, params, colorHex, slots]);
+  }, [item, s.widthMm, s.heightMm, s.depthMm, params, colorHex, slots, customAssembly]);
   return (
     <svg
       viewBox={preview.viewBox}

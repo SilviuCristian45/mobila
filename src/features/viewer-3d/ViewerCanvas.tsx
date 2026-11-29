@@ -119,7 +119,11 @@ function Scene({
       objects: new Map(
         objects.objects.map((o) => [
           o.id,
-          o.materials.map((m) => materials.object(m.roughness, m.metalness)),
+          o.materials.map((m) =>
+            m.surfaceLook
+              ? materials.surface(m.surfaceLook, m.surfaceLook.baseColorHex, m.roughness)
+              : materials.object(m.roughness, m.metalness),
+          ),
         ]),
       ),
     }),

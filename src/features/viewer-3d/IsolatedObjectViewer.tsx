@@ -1,13 +1,18 @@
 'use client';
 
 import { Suspense, lazy, useMemo, useState, useSyncExternalStore } from 'react';
-import { buildParts, buildPreview, type Params } from '@/catalog';
+import { getFurnitureMaterialSpec, resolvePartMaterialId } from '@/domain';
+import { assemblyToParts, buildParts, buildPreview, type Params } from '@/catalog';
 import { downloadBlob, export3dFileName } from '@/lib/download';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { Spinner } from '@/ui/feedback';
 import { Export3DLoadingOverlay, Export3DMenu, type ExportMenuOptions } from './Export3DMenu';
 import type { Export3DFormat, Export3DStage } from './export3d';
-import type { IsolatedCanvasProps, IsolatedViewPreset } from './IsolatedObjectCanvas';
+import type {
+  IsolatedCanvasProps,
+  IsolatedDisplayMode,
+  IsolatedViewPreset,
+} from './IsolatedObjectCanvas';
 import { webglAvailable } from './webgl';
 
 const IsolatedObjectCanvas = lazy(() => import('./IsolatedObjectCanvas'));
@@ -15,7 +20,7 @@ const IsolatedObjectCanvas = lazy(() => import('./IsolatedObjectCanvas'));
 const subscribeNever = () => () => {};
 const webglStatus = (): 'ok' | 'unsupported' => (webglAvailable() ? 'ok' : 'unsupported');
 
-export type { IsolatedViewPreset };
+export type { IsolatedDisplayMode, IsolatedViewPreset };
 
 function FallbackPreview({
   recipe,
@@ -24,8 +29,14 @@ function FallbackPreview({
   colorHex,
   slotLooks,
   hideFronts,
+  assembly,
+  explodePct = 0,
 }: Omit<IsolatedCanvasProps, 'viewPreset' | 'viewNonce'>) {
   const preview = useMemo(() => {
+    if (assembly && assembly.parts.length > 0) {
+      const parts = assemblyToParts(assembly, { hideFronts, explodePct });
+      return buildPreview(parts, colorHex, 280, slotLooks);
+    }
     const dims: [number, number, number] = [
       sizeMm.widthMm / 1000,
       sizeMm.heightMm / 1000,
@@ -33,8 +44,8 @@ function FallbackPreview({
     ];
     const effective: Params = hideFronts ? { ...params, _hideFronts: true } : params;
     const { parts } = buildParts(recipe, dims, effective);
-    return buildPreview(parts, colorHex, 260, slotLooks);
-  }, [recipe, sizeMm, params, colorHex, slotLooks, hideFronts]);
+    return buildPreview(parts, colorHex, 280, slotLooks);
+  }, [recipe, sizeMm, params, colorHex, slotLooks, hideFronts, assembly, explodePct]);
 
   return (
     <div
@@ -42,8 +53,8 @@ function FallbackPreview({
       data-testid="custom-preview-fallback"
     >
       <svg
-        width={260}
-        height={260}
+        width={280}
+        height={280}
         viewBox={preview.viewBox}
         role="img"
         aria-label="Previzualizare piesă mobilă la comandă"
@@ -61,14 +72,16 @@ function FallbackPreview({
         ))}
       </svg>
       <p className="text-xs text-stone-500">
-        Previzualizare izometrică vectorială (WebGL indisponibil)
+        {assembly && assembly.parts.length === 0
+          ? 'Pânză goală — adaugă prima placă din panoul din stânga'
+          : 'Previzualizare izometrică vectorială (WebGL indisponibil)'}
       </p>
     </div>
   );
 }
 
 /**
- * Viewport 3D izolat pentru o singură piesă de mobilier (folosit în studioul „Mobilă la comandă”).
+ * Viewport 3D izolat interactiv (Puzzle Viewer) pentru studioul „Mobilă la comandă”.
  * Respectă regula depcruise `three-doar-in-viewer-3d` și se încarcă leneș doar la nevoie.
  */
 export function IsolatedObjectViewer({
@@ -80,13 +93,36 @@ export function IsolatedObjectViewer({
   hideFronts,
   viewPreset,
   viewNonce,
-  showDimensions,
+  showDimensions = true,
   pieceName = 'Mobila la comanda',
-}: IsolatedCanvasProps & { showDimensions: boolean; pieceName?: string }) {
+  assembly,
+  selectedPartId = null,
+  onSelectPart,
+  hoveredPartId = null,
+  onHoverPart,
+  explodePct = 0,
+  displayMode = 'solid',
+  collidingPartIds = [],
+}: IsolatedCanvasProps & { pieceName?: string }) {
   const webgl = useSyncExternalStore(subscribeNever, webglStatus, () => 'checking' as const);
   const [exportStage, setExportStage] = useState<Export3DStage | null>(null);
   const [exportFormat, setExportFormat] = useState<Export3DFormat | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+
+  const selectedPart = useMemo(
+    () =>
+      assembly && selectedPartId
+        ? (assembly.parts.find((p) => p.id === selectedPartId) ?? null)
+        : null,
+    [assembly, selectedPartId],
+  );
+  const selectedMatSpec = useMemo(
+    () =>
+      selectedPart && assembly
+        ? getFurnitureMaterialSpec(resolvePartMaterialId(assembly, selectedPart))
+        : null,
+    [assembly, selectedPart],
+  );
 
   const handleExport = async (opts: ExportMenuOptions) => {
     setExportError(null);
@@ -98,11 +134,12 @@ export function IsolatedObjectViewer({
         {
           name: pieceName,
           recipe,
-          sizeMm,
+          sizeMm: assembly ? assembly.size : sizeMm,
           params,
           colorHex,
           slotLooks,
           hideFronts,
+          ...(assembly ? { assembly } : {}),
         },
         opts.format,
         setExportStage,
@@ -116,21 +153,29 @@ export function IsolatedObjectViewer({
     }
   };
 
+  const dims = assembly ? assembly.size : sizeMm;
+
   return (
     <div
       className="relative flex h-full w-full flex-1 flex-col overflow-hidden bg-canvas"
       data-testid="custom-3d-viewport"
       data-hide-fronts={hideFronts}
       data-view-preset={viewPreset}
+      data-explode-pct={explodePct}
+      data-display-mode={displayMode}
+      data-selected-part={selectedPartId ?? ''}
+      data-part-count={assembly?.parts.length ?? 0}
     >
       {webgl === 'unsupported' ? (
         <FallbackPreview
           recipe={recipe}
-          sizeMm={sizeMm}
+          sizeMm={dims}
           params={params}
           colorHex={colorHex}
           slotLooks={slotLooks}
           hideFronts={hideFronts}
+          assembly={assembly}
+          explodePct={explodePct}
         />
       ) : webgl === 'checking' ? (
         <div className="flex h-full items-center justify-center">
@@ -142,11 +187,13 @@ export function IsolatedObjectViewer({
           fallback={() => (
             <FallbackPreview
               recipe={recipe}
-              sizeMm={sizeMm}
+              sizeMm={dims}
               params={params}
               colorHex={colorHex}
               slotLooks={slotLooks}
               hideFronts={hideFronts}
+              assembly={assembly}
+              explodePct={explodePct}
             />
           )}
         >
@@ -159,38 +206,65 @@ export function IsolatedObjectViewer({
           >
             <IsolatedObjectCanvas
               recipe={recipe}
-              sizeMm={sizeMm}
+              sizeMm={dims}
               params={params}
               colorHex={colorHex}
               slotLooks={slotLooks}
               hideFronts={hideFronts}
               viewPreset={viewPreset}
               viewNonce={viewNonce}
+              assembly={assembly}
+              selectedPartId={selectedPartId}
+              onSelectPart={onSelectPart}
+              hoveredPartId={hoveredPartId}
+              onHoverPart={onHoverPart}
+              explodePct={explodePct}
+              displayMode={displayMode}
+              showDimensions={showDimensions}
+              collidingPartIds={collidingPartIds}
             />
           </Suspense>
         </ErrorBoundary>
       )}
 
-      {/* Cote globale L × A × H plutitoare */}
+      {/* Cote globale L × A × H + selecție placă activă */}
       {showDimensions ? (
         <div
-          className="pointer-events-none absolute top-3 left-3 z-10 flex flex-wrap gap-1.5"
+          className="pointer-events-none absolute top-3 left-3 z-10 flex max-w-[70%] flex-col gap-1.5"
           data-testid="custom-dimensions-overlay"
         >
-          {[
-            ['L', sizeMm.widthMm],
-            ['A', sizeMm.depthMm],
-            ['H', sizeMm.heightMm],
-          ].map(([label, val]) => (
-            <span
-              key={label}
-              className="rounded-full border border-stone-200/90 bg-surface/90 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-stone-800 shadow-xs backdrop-blur-md"
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              ['L', dims.widthMm],
+              ['A', dims.depthMm],
+              ['H', dims.heightMm],
+            ].map(([label, val]) => (
+              <span
+                key={label}
+                className="rounded-full border border-stone-200/90 bg-surface/90 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-stone-800 shadow-xs backdrop-blur-md"
+              >
+                <span className="text-stone-400">{label}</span> {val} mm
+              </span>
+            ))}
+          </div>
+          {selectedPart ? (
+            <div
+              className="inline-flex w-fit flex-wrap items-center gap-1.5 rounded-lg border border-teal-600/40 bg-teal-50/92 px-2.5 py-1 text-[11px] font-medium text-teal-950 shadow-xs backdrop-blur-md"
+              data-testid="selected-part-overlay"
             >
-              <span className="text-stone-400">{label}</span> {val} mm
-            </span>
-          ))}
+              <span className="font-semibold">{selectedPart.name}</span>
+              <span className="tabular-nums text-teal-800">
+                {selectedPart.widthMm} × {selectedPart.depthMm} × {selectedPart.heightMm} mm (g:{' '}
+                {selectedPart.thicknessMm} mm)
+              </span>
+              {selectedMatSpec ? (
+                <span className="text-teal-700">· {selectedMatSpec.name}</span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
+
       {/* Meniu flotant de export 3D pentru piesa configurată */}
       <div className="absolute top-3 right-3 z-20 rounded-full border border-stone-200/90 bg-surface/92 px-1.5 py-1 shadow-md backdrop-blur-md">
         <Export3DMenu

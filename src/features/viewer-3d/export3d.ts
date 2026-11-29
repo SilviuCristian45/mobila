@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js';
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
-import type { ProjectDocument, SceneDescription } from '@/domain';
+import type { CustomAssembly, ProjectDocument, SceneDescription } from '@/domain';
 import { buildMesh, buildParts, type Params, type SlotLooks } from '@/catalog';
+import { buildMergedAssemblyGeometry } from './assemblyGeometry';
 import { MaterialCache } from './materialCache';
 import { CUTAWAY_SCALE, WALL_COLOR, buildSceneObjects } from './sceneObjects';
 
@@ -27,6 +28,7 @@ export interface PieceExportInput {
   colorHex: string;
   slotLooks: SlotLooks;
   hideFronts: boolean;
+  assembly?: CustomAssembly;
 }
 
 export interface Export3DStage {
@@ -189,7 +191,15 @@ export async function exportProject3D(
         const placed = doc.objects[o.id];
         const catItem = placed ? doc.catalogSnapshot.items[placed.catalogItemId] : undefined;
         const label = placed?.name ?? catItem?.name.ro ?? o.id;
-        const mats = o.materials.map((m) => materials.object(m.roughness, m.metalness));
+        const mats = o.materials.map((m) =>
+          m.surfaceLook
+            ? materials.surface(
+                !encodeTex && m.surfaceLook.texture ? { ...m.surfaceLook, texture: null } : m.surfaceLook,
+                m.surfaceLook.baseColorHex,
+                m.roughness,
+              )
+            : materials.object(m.roughness, m.metalness),
+        );
         const mesh = new THREE.Mesh(o.geometry, mats);
         mesh.name = safeNodeName(label, o.id);
         mesh.position.set(...o.position);
@@ -215,32 +225,49 @@ export async function exportPiece3D(
   onStage?.({ label: 'Construiesc geometria piesei…', progress: 25 });
   await nextPaint();
 
-  const dims: [number, number, number] = [
-    piece.sizeMm.widthMm / 1000,
-    piece.sizeMm.heightMm / 1000,
-    piece.sizeMm.depthMm / 1000,
-  ];
-  const effectiveParams: Params = piece.hideFronts
-    ? { ...piece.params, _hideFronts: true }
-    : piece.params;
-  const { parts } = buildParts(piece.recipe, dims, effectiveParams);
-  const built = buildMesh(parts, piece.colorHex, piece.slotLooks);
+  let geometry: THREE.BufferGeometry;
+  let mats: THREE.MeshStandardMaterial[];
+  const matCache = new MaterialCache();
+  const encodeTex = format === 'glb' && canEncodeTextures();
 
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(built.positions, 3));
-  geometry.setAttribute('normal', new THREE.BufferAttribute(built.normals, 3));
-  geometry.setAttribute('color', new THREE.BufferAttribute(built.colors, 3));
-  built.groups.forEach((grp, i) => geometry.addGroup(grp.start, grp.count, i));
-  geometry.computeBoundingSphere();
+  if (piece.assembly && piece.assembly.parts.length > 0) {
+    const built = buildMergedAssemblyGeometry(piece.assembly, { hideFronts: piece.hideFronts });
+    geometry = built.geometry;
+    mats = built.looks.map((look) =>
+      matCache.surface(
+        !encodeTex && look.texture ? { ...look, texture: null } : look,
+        look.baseColorHex,
+        look.roughness,
+      ),
+    );
+  } else {
+    const dims: [number, number, number] = [
+      piece.sizeMm.widthMm / 1000,
+      piece.sizeMm.heightMm / 1000,
+      piece.sizeMm.depthMm / 1000,
+    ];
+    const effectiveParams: Params = piece.hideFronts
+      ? { ...piece.params, _hideFronts: true }
+      : piece.params;
+    const { parts } = buildParts(piece.recipe, dims, effectiveParams);
+    const built = buildMesh(parts, piece.colorHex, piece.slotLooks);
 
-  const mats = built.groups.map(
-    (grp) =>
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: grp.roughness,
-        metalness: grp.metalness,
-      }),
-  );
+    geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(built.positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(built.normals, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(built.colors, 3));
+    built.groups.forEach((grp, i) => geometry.addGroup(grp.start, grp.count, i));
+    geometry.computeBoundingSphere();
+
+    mats = built.groups.map(
+      (grp) =>
+        new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: grp.roughness,
+          metalness: grp.metalness,
+        }),
+    );
+  }
 
   try {
     onStage?.({ label: 'Pregătesc materialele PBR…', progress: 45 });
@@ -255,6 +282,10 @@ export async function exportPiece3D(
     return await serializeRoot(root, format, onStage);
   } finally {
     geometry.dispose();
-    for (const m of mats) m.dispose();
+    if (piece.assembly && piece.assembly.parts.length > 0) {
+      matCache.clear();
+    } else {
+      for (const m of mats) m.dispose();
+    }
   }
 }

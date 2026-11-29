@@ -117,7 +117,7 @@ describe('Dashboard — listare și deschidere', () => {
     const studio = cardNamed('studio');
     expect(within(studio).getByText(/2 camere · 2 obiecte/)).toBeTruthy();
     expect(within(studio).getByText(/Modificat:/)).toBeTruthy();
-    expect(within(studio).getByText(/revizia 1 · format v1/)).toBeTruthy();
+    expect(within(studio).getByText(/revizia 1 · format v2/)).toBeTruthy();
     expect(within(cardNamed('Vila')).getByText(/0 camere · 0 obiecte/)).toBeTruthy();
   });
 

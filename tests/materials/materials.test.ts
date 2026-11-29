@@ -154,7 +154,7 @@ describe('catalogul de materiale', () => {
       expect.arrayContaining(['Parchet stejar deschis', 'Parchet închis']),
     );
     expect(names('faianta')).toHaveLength(4);
-    expect(names('MARMURĂ')).toHaveLength(2);
+    expect(names('MARMURĂ')).toHaveLength(3);
     expect(
       searchMaterials('', { surface: 'floor' }).every((m) => finishSurfaces(m).includes('floor')),
     ).toBe(true);

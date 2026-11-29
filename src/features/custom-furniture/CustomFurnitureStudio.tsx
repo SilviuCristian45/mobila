@@ -1,35 +1,63 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  EDGE_BAND_THICKNESSES,
+  FURNITURE_FAMILY_LABELS,
+  FURNITURE_MATERIAL_SPECS,
   OBJECT_FINISH_SLOTS,
-  OBJECT_SLOT_LABEL,
+  PART_KIND_LABELS,
+  ROLE_LABELS,
+  addAssemblyPart,
   addObject,
   applyFinish,
+  autoFitPart,
+  autoTrimCollisions,
   clearFinish,
-  computeCutList,
+  computeAssemblyCutList,
+  createEmptyAssembly,
+  createPartPreset,
   cutListToCsv,
   defaultParams,
+  detectCollisions,
+  detectInteriorCells,
+  duplicateAssemblyPart,
+  edgePreset,
+  getFurnitureMaterialSpec,
+  removeAssemblyPart,
+  resizeAssemblySmart,
   resolveLook,
+  resolvePartMaterialId,
+  rotateAssemblyPart,
   setLineOverride,
+  snapAssemblyPart,
+  splitCell,
   suggestPlacement,
+  templateToAssembly,
+  updateAssemblyPart,
   updateObject,
   type CatalogItem,
-  type Finish,
+  type CellSplitAction,
+  type CustomAssembly,
+  type CustomAssemblyPart,
+  type CustomPartEdges,
+  type CustomPartKind,
+  type CustomPartRole,
+  type EdgeBandThickness,
+  type GrainDirection,
   type ObjectFinishSlot,
   type ObjectParams,
   type ObjectSize,
   type PlacedObject,
 } from '@/domain';
+import { BUILTIN_ITEMS, isCustomFurnitureCategory, type SlotLooks } from '@/catalog';
+import { BUILTIN_MATERIALS } from '@/materials';
 import {
-  BUILTIN_ITEMS,
-  isCustomFurnitureCategory,
-  optionLabel,
-  paramLabel,
-  type SlotLooks,
-} from '@/catalog';
-import { BUILTIN_MATERIALS, swatchDataUrl } from '@/materials';
-import { cutListFileName, downloadTextFile } from '@/lib/download';
+  cutListFileName,
+  cutListXlsxFileName,
+  downloadBlob,
+  downloadTextFile,
+} from '@/lib/download';
 import { formatMoney } from '@/lib/format';
 import { newId } from '@/lib/ids';
 import { describeCommitFailure } from '@/lib/messages';
@@ -37,19 +65,29 @@ import { selectGeometry } from '@/state/selectors';
 import type { CommitResult, ProjectSession, SessionState } from '@/state/session';
 import { Button } from '@/ui/Button';
 import { Alert, Badge } from '@/ui/feedback';
-import { InspectorSection, NumberField, SelectField, TextField } from '@/ui/fields';
+import { InspectorSection, SelectField, TextField } from '@/ui/fields';
 import {
+  IconCopy,
   IconCustomFurniture,
   IconDownload,
   IconEye,
   IconEyeOff,
+  IconLayers,
   IconPlan2D,
   IconPlus,
+  IconRedo,
   IconRotateCcw,
+  IconRotateCw,
   IconRuler,
+  IconTrash,
+  IconUndo,
 } from '@/ui/icons';
+import { LiveMmInput } from './LiveMmInput';
+import { MaterialPicker } from './MaterialPicker';
+import { NestingDiagram } from './NestingDiagram';
 
-export type CustomPreviewPreset = 'perspective' | 'front' | 'side' | 'top';
+export type CustomPreviewPreset = 'perspective' | 'front' | 'back' | 'left' | 'right' | 'top';
+export type CustomDisplayMode = 'solid' | 'wireframe' | 'xray';
 
 export interface CustomPreviewProps {
   pieceName?: string;
@@ -62,90 +100,186 @@ export interface CustomPreviewProps {
   viewPreset: CustomPreviewPreset;
   viewNonce: number;
   showDimensions: boolean;
+  assembly?: CustomAssembly;
+  selectedPartId?: string | null;
+  onSelectPart?: (partId: string | null) => void;
+  hoveredPartId?: string | null;
+  onHoverPart?: (partId: string | null) => void;
+  explodePct?: number;
+  displayMode?: CustomDisplayMode;
+  collidingPartIds?: readonly string[];
 }
 
 type ConfigTab = 'structure' | 'materials' | 'cutlist';
+type MaterialSlotKey = 'body' | 'front' | 'top' | 'back' | 'hardware';
 
-const CUSTOM_TEMPLATES = BUILTIN_ITEMS.filter((i) => isCustomFurnitureCategory(i.category));
+const ALL_CUSTOM_ITEMS = BUILTIN_ITEMS.filter((i) => isCustomFurnitureCategory(i.category));
+const FREE_ASSEMBLY_ITEM =
+  ALL_CUSTOM_ITEMS.find((i) => i.id === 'custom.assembly') ?? ALL_CUSTOM_ITEMS[0]!;
+const CONVERTIBLE_TEMPLATES = ALL_CUSTOM_ITEMS.filter((i) => i.id !== 'custom.assembly');
 const FURNITURE_MATERIALS = BUILTIN_MATERIALS.filter((m) => m.kind === 'furniture');
+const GLASS_SPECS = FURNITURE_MATERIAL_SPECS.filter((m) => m.family === 'glass');
 
-const SLOT_LABELS_CUSTOM: Record<ObjectFinishSlot, string> = {
-  body: 'Carcasă (PAL)',
-  front: 'Fronturi (MDF / PAL)',
-  top: 'Blat / Interior lemn',
-  metal: 'Feronerie / Cadru metalic',
-};
+const PALETTE_GROUPS: ReadonlyArray<{
+  title: string;
+  items: ReadonlyArray<{ kind: CustomPartKind; short: string; role?: CustomPartRole }>;
+}> = [
+  {
+    title: 'Plăci structurale',
+    items: [
+      { kind: 'horizontal', short: 'Poliță / Capac', role: 'body' },
+      { kind: 'horizontal', short: 'Blat superior', role: 'top' },
+      { kind: 'vertical', short: 'Lateral / Montant', role: 'body' },
+      { kind: 'back', short: 'Panou spate PFL', role: 'back' },
+    ],
+  },
+  {
+    title: 'Închideri & sertare',
+    items: [
+      { kind: 'door_left', short: 'Ușă stânga' },
+      { kind: 'door_right', short: 'Ușă dreapta' },
+      { kind: 'door_double', short: 'Ușă dublă' },
+      { kind: 'door_sliding', short: 'Ușă culisantă' },
+      { kind: 'door_glass', short: 'Ușă sticlă / oglindă' },
+      { kind: 'drawer', short: 'Sertar complet' },
+    ],
+  },
+  {
+    title: 'Accesorii & suport',
+    items: [
+      { kind: 'rod', short: 'Bară haine' },
+      { kind: 'leg', short: 'Picioare / Cadru' },
+      { kind: 'handle', short: 'Mâner / Gola' },
+    ],
+  },
+];
+
+const SLOT_META: ReadonlyArray<{
+  key: MaterialSlotKey;
+  testSlot: string;
+  label: string;
+  defaultFamily: 'pal' | 'mdf' | 'worktop' | 'hdf' | 'metal';
+}> = [
+  { key: 'body', testSlot: 'body', label: 'Carcasă (PAL / Lemn)', defaultFamily: 'pal' },
+  { key: 'front', testSlot: 'front', label: 'Fronturi (MDF / PAL)', defaultFamily: 'mdf' },
+  { key: 'top', testSlot: 'top', label: 'Blat superior', defaultFamily: 'worktop' },
+  { key: 'back', testSlot: 'back', label: 'Spate (PFL / HDF)', defaultFamily: 'hdf' },
+  { key: 'hardware', testSlot: 'metal', label: 'Feronerie / Cadru', defaultFamily: 'metal' },
+];
 
 const failure = (r: Extract<CommitResult, { ok: false }>): string =>
   r.reason === 'invalid' ? describeCommitFailure(r) : r.message;
 
-interface DraftPiece {
+interface DraftMeta {
   editingObjectId: string | null;
   item: CatalogItem;
   name: string;
-  size: ObjectSize;
   params: ObjectParams;
   colorHex: string;
-  /** `finishId` ales pentru fiecare zonă (slot) a piesei. */
-  slotMaterials: Partial<Record<ObjectFinishSlot, string>>;
 }
 
-function draftFromTemplate(item: CatalogItem): DraftPiece {
+interface AssemblyHistory {
+  past: CustomAssembly[];
+  present: CustomAssembly;
+  future: CustomAssembly[];
+}
+
+function initFromTemplate(item: CatalogItem): { meta: DraftMeta; assembly: CustomAssembly } {
+  const params = defaultParams(item);
+  const assembly =
+    item.id === 'custom.assembly'
+      ? createEmptyAssembly(item.defaultSize)
+      : templateToAssembly(item.recipe.id, item.defaultSize, params);
   return {
-    editingObjectId: null,
-    item,
-    name: item.name.ro,
-    size: { ...item.defaultSize },
-    params: defaultParams(item),
-    colorHex: item.defaultColorHex ?? '#d4c8b8',
-    slotMaterials: {
-      body: 'mat.furn.sonoma-oak',
-      front: 'mat.furn.cashmere',
+    meta: {
+      editingObjectId: null,
+      item,
+      name: item.name.ro,
+      params,
+      colorHex: item.defaultColorHex ?? '#c8a87e',
     },
+    assembly,
   };
 }
 
-function draftFromExisting(
+function initFromExisting(
   obj: PlacedObject,
   item: CatalogItem,
   doc: SessionState['doc'],
-): DraftPiece {
-  const slotMaterials: Partial<Record<ObjectFinishSlot, string>> = {};
-  for (const a of Object.values(doc.finishAssignments)) {
-    if (a.target.kind === 'objectSlot' && a.target.objectId === obj.id) {
-      slotMaterials[a.target.slot] = a.finishId;
+): { meta: DraftMeta; assembly: CustomAssembly } {
+  const params = { ...defaultParams(item), ...obj.params };
+  let assembly: CustomAssembly;
+  if (obj.customAssembly) {
+    assembly = JSON.parse(JSON.stringify(obj.customAssembly)) as CustomAssembly;
+  } else {
+    const slotDefaults: Partial<CustomAssembly['defaults']> = {};
+    for (const a of Object.values(doc.finishAssignments)) {
+      if (a.target.kind === 'objectSlot' && a.target.objectId === obj.id) {
+        if (a.target.slot === 'body') slotDefaults.bodyMaterialId = a.finishId;
+        else if (a.target.slot === 'front') slotDefaults.frontMaterialId = a.finishId;
+        else if (a.target.slot === 'top') slotDefaults.topMaterialId = a.finishId;
+        else if (a.target.slot === 'metal') slotDefaults.hardwareMaterialId = a.finishId;
+      }
     }
+    assembly = templateToAssembly(item.recipe.id, obj.size, params, slotDefaults);
   }
   return {
-    editingObjectId: obj.id,
-    item,
-    name: obj.name ?? item.name.ro,
-    size: { ...obj.size },
-    params: { ...defaultParams(item), ...obj.params },
-    colorHex: obj.colorHex ?? item.defaultColorHex ?? '#d4c8b8',
-    slotMaterials,
+    meta: {
+      editingObjectId: obj.id,
+      item,
+      name: obj.name ?? item.name.ro,
+      params,
+      colorHex: obj.colorHex ?? item.defaultColorHex ?? '#c8a87e',
+    },
+    assembly,
   };
 }
 
-function MaterialSwatchThumb({ finish }: { finish: Finish }) {
-  const look = useMemo(() => resolveLook(finish), [finish]);
-  return (
-    // eslint-disable-next-line @next/next/no-img-element -- miniatură locală BMP în data-URL
-    <img
-      src={swatchDataUrl(look)}
-      width={28}
-      height={28}
-      alt={finish.name.ro}
-      className="h-7 w-7 shrink-0 rounded-md border border-stone-200"
-    />
-  );
+function getDefaultMaterialForSlot(
+  defaults: CustomAssembly['defaults'],
+  slot: MaterialSlotKey,
+): string {
+  switch (slot) {
+    case 'body':
+      return defaults.bodyMaterialId;
+    case 'front':
+      return defaults.frontMaterialId;
+    case 'top':
+      return defaults.topMaterialId;
+    case 'back':
+      return defaults.backMaterialId;
+    case 'hardware':
+      return defaults.hardwareMaterialId;
+  }
+}
+
+function setDefaultMaterialForSlot(
+  defaults: CustomAssembly['defaults'],
+  slot: MaterialSlotKey,
+  materialId: string,
+): CustomAssembly['defaults'] {
+  switch (slot) {
+    case 'body':
+      return { ...defaults, bodyMaterialId: materialId };
+    case 'front':
+      return { ...defaults, frontMaterialId: materialId };
+    case 'top':
+      return { ...defaults, topMaterialId: materialId };
+    case 'back':
+      return { ...defaults, backMaterialId: materialId };
+    case 'hardware':
+      return { ...defaults, hardwareMaterialId: materialId };
+  }
 }
 
 /**
- * Studioul dedicat „Mobilă la comandă”:
- * - Stânga: Șabloane parametrice + Piese la comandă existente în proiect
- * - Centru: Preview 3D izolat (compus în `app/`) + Toggle „Fără uși” + Cote + Vederi rapide
- * - Dreapta: Configurator (Structură | Materiale pe zone | Fișă debitare & Cost + Export CSV) + „Plasează în plan”
+ * Studioul Puzzle „Mobilă la comandă”:
+ * - Construcție liberă placă cu placă & modul cu modul (De la zero SAU din șablon convertibil în puzzle)
+ * - Snapping magnetic, Auto-Fit între plăci vecine, Împărțire rapidă de celulă (Split), Detectare & auto-trim coliziuni
+ * - Dimensiuni live la milimetru (50–6000 mm) + Redimensionare globală inteligentă cu păstrarea grosimii reale
+ * - Materiale reale (PAL, MDF, Lemn masiv, Placaj, PFL/HDF, Blaturi, Sticlă, Metal), direcție fibră și cant ABS per muchie
+ * - Previzualizare 3D interactivă (selecție plăci, hover, vedere explodată, wireframe/X-Ray, 6 vederi, cote)
+ * - Cut List real, optimizare 2D pe coli (SVG), prețuri reale per material, export CSV + Excel (.xlsx), sincronizare Buget
  */
 export function CustomFurnitureStudio({
   session,
@@ -157,11 +291,8 @@ export function CustomFurnitureStudio({
 }: {
   session: ProjectSession;
   state: SessionState;
-  /** Dacă utilizatorul a apăsat „Deschide în Configurator” pe o piesă din plan. */
   initialObjectId?: string | null;
-  /** După plasare/actualizare în plan, selectează obiectul și opțional trece în Plan 2D. */
   onPlacedInPlan: (objectId: string, goToPlan: boolean) => void;
-  /** Render prop pentru previzualizarea 3D izolată (compus în `app/` ca să nu importe Three aici). */
   renderPreview: (props: CustomPreviewProps) => ReactNode;
   genId?: () => string;
 }) {
@@ -173,130 +304,306 @@ export function CustomFurnitureStudio({
     return Object.values(doc.objects)
       .map((obj) => {
         const item = doc.catalogSnapshot.items[obj.catalogItemId];
-        return item && isCustomFurnitureCategory(item.category) ? { obj, item } : null;
+        return item && (isCustomFurnitureCategory(item.category) || obj.customAssembly)
+          ? { obj, item }
+          : null;
       })
       .filter((x): x is { obj: PlacedObject; item: CatalogItem } => x !== null);
   }, [doc.objects, doc.catalogSnapshot.items]);
 
-  const [draft, setDraft] = useState<DraftPiece>(() => {
+  const initialState = useMemo(() => {
     if (initialObjectId && doc.objects[initialObjectId]) {
       const o = doc.objects[initialObjectId]!;
       const it = doc.catalogSnapshot.items[o.catalogItemId];
-      if (it && isCustomFurnitureCategory(it.category)) return draftFromExisting(o, it, doc);
+      if (it && (isCustomFurnitureCategory(it.category) || o.customAssembly)) {
+        return initFromExisting(o, it, doc);
+      }
     }
-    return draftFromTemplate(CUSTOM_TEMPLATES[0]!);
-  });
+    // Pornește cu Dressing convertit în puzzle (păstrează experiența bogată imediată + buton „De la zero”)
+    return initFromTemplate(CONVERTIBLE_TEMPLATES[0] ?? FREE_ASSEMBLY_ITEM);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
+  const [meta, setMeta] = useState<DraftMeta>(initialState.meta);
+  const [history, setHistory] = useState<AssemblyHistory>({
+    past: [],
+    present: initialState.assembly,
+    future: [],
+  });
+  const assembly = history.present;
+
+  const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
+  const [hoveredPartId, setHoveredPartId] = useState<string | null>(null);
   const [configTab, setConfigTab] = useState<ConfigTab>('structure');
   const [hideFronts, setHideFronts] = useState(false);
   const [showDimensions, setShowDimensions] = useState(true);
   const [viewPreset, setViewPreset] = useState<CustomPreviewPreset>('perspective');
   const [viewNonce, setViewNonce] = useState(0);
-  const [activeSlot, setActiveSlot] = useState<ObjectFinishSlot>('body');
+  const [explodePct, setExplodePct] = useState(0);
+  const [displayMode, setDisplayMode] = useState<CustomDisplayMode>('solid');
+  const [activeMaterialSlot, setActiveMaterialSlot] = useState<MaterialSlotKey>('body');
+  const [materialScope, setMaterialScope] = useState<'global' | 'part'>('global');
+  const [splitCount, setSplitCount] = useState(2);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [exportingXlsx, setExportingXlsx] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(
     null,
   );
 
-  const slotLooks = useMemo<SlotLooks>(() => {
-    const out: SlotLooks = {};
-    for (const slot of OBJECT_FINISH_SLOTS) {
-      const fid = draft.slotMaterials[slot];
-      if (!fid) continue;
-      const fin =
-        doc.catalogSnapshot.finishes[fid] ?? FURNITURE_MATERIALS.find((m) => m.id === fid);
-      if (!fin) continue;
-      const l = resolveLook(fin);
-      out[slot] = { hex: l.baseColorHex, roughness: l.roughness, metalness: l.metalness };
-    }
-    return out;
-  }, [draft.slotMaterials, doc.catalogSnapshot.finishes]);
+  // Actualizare cu istoric Undo/Redo local (maxim 80 pași)
+  const mutateAssembly = useCallback((updater: (cur: CustomAssembly) => CustomAssembly) => {
+    setHistory((h) => {
+      const next = updater(h.present);
+      if (next === h.present) return h;
+      return {
+        past: [...h.past.slice(-79), h.present],
+        present: next,
+        future: [],
+      };
+    });
+  }, []);
 
-  const cutList = useMemo(
-    () => computeCutList(draft.item.recipe.id, draft.size, draft.params),
-    [draft.item.recipe.id, draft.size, draft.params],
+  const resetWith = useCallback((next: { meta: DraftMeta; assembly: CustomAssembly }) => {
+    setMeta(next.meta);
+    setHistory({ past: [], present: next.assembly, future: [] });
+    setSelectedPartId(null);
+    setHoveredPartId(null);
+    setMaterialScope('global');
+    setFeedback(null);
+  }, []);
+
+  const undo = useCallback(() => {
+    setHistory((h) => {
+      if (h.past.length === 0) return h;
+      const prev = h.past[h.past.length - 1]!;
+      return {
+        past: h.past.slice(0, -1),
+        present: prev,
+        future: [h.present, ...h.future.slice(0, 79)],
+      };
+    });
+  }, []);
+
+  const redo = useCallback(() => {
+    setHistory((h) => {
+      if (h.future.length === 0) return h;
+      const next = h.future[0]!;
+      return {
+        past: [...h.past.slice(-79), h.present],
+        present: next,
+        future: h.future.slice(1),
+      };
+    });
+  }, []);
+
+  const selectedPart = useMemo(
+    () => (selectedPartId ? (assembly.parts.find((p) => p.id === selectedPartId) ?? null) : null),
+    [assembly.parts, selectedPartId],
   );
 
-  const updateSize = (key: keyof ObjectSize, val: number): string | null => {
-    const lim = draft.item.sizeLimits[key];
-    if (!Number.isInteger(val) || val < lim.min || val > lim.max) {
-      return `Valoarea trebuie să fie între ${lim.min} și ${lim.max} mm.`;
-    }
-    setDraft((prev) => ({ ...prev, size: { ...prev.size, [key]: val } }));
-    return null;
+  const collisions = useMemo(() => detectCollisions(assembly), [assembly]);
+  const collidingPartIds = useMemo(
+    () => [...new Set(collisions.flatMap((c) => [c.idA, c.idB]))],
+    [collisions],
+  );
+  const interiorCells = useMemo(() => detectInteriorCells(assembly), [assembly]);
+  const cutList = useMemo(() => computeAssemblyCutList(assembly), [assembly]);
+
+  const slotLooks = useMemo<SlotLooks>(() => {
+    const mapSlot = (fid: string) => {
+      const fin =
+        doc.catalogSnapshot.finishes[fid] ?? FURNITURE_MATERIALS.find((m) => m.id === fid);
+      if (fin) {
+        const l = resolveLook(fin);
+        return { hex: l.baseColorHex, roughness: l.roughness, metalness: l.metalness };
+      }
+      const spec = getFurnitureMaterialSpec(fid);
+      return {
+        hex: spec.appearance.baseColorHex,
+        roughness: spec.appearance.roughness,
+        metalness: spec.appearance.metalness,
+      };
+    };
+    return {
+      body: mapSlot(assembly.defaults.bodyMaterialId),
+      front: mapSlot(assembly.defaults.frontMaterialId),
+      top: mapSlot(assembly.defaults.topMaterialId),
+      metal: mapSlot(assembly.defaults.hardwareMaterialId),
+    };
+  }, [assembly.defaults, doc.catalogSnapshot.finishes]);
+
+  const handleDuplicateSelected = useCallback(() => {
+    if (!editable || !selectedPartId) return;
+    const id = genId();
+    const res = duplicateAssemblyPart(assembly, selectedPartId, id);
+    if (!res) return;
+    mutateAssembly(() => res.assembly);
+    setSelectedPartId(res.partId);
+  }, [editable, selectedPartId, genId, assembly, mutateAssembly]);
+
+  const handleDeleteSelected = useCallback(() => {
+    if (!editable || !selectedPartId) return;
+    const idToRemove = selectedPartId;
+    mutateAssembly((cur) => removeAssemblyPart(cur, idToRemove));
+    setSelectedPartId(null);
+  }, [editable, selectedPartId, mutateAssembly]);
+
+  // Scurtături tastatură locale (Ctrl+Z, Ctrl+Y, Ctrl+D, Delete)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inField =
+        target !== null &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if (inField) return;
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        if (inField) return;
+        e.preventDefault();
+        redo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        if (inField || !selectedPartId) return;
+        e.preventDefault();
+        handleDuplicateSelected();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && !inField && selectedPartId) {
+        e.preventDefault();
+        handleDeleteSelected();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [undo, redo, selectedPartId, handleDuplicateSelected, handleDeleteSelected]);
+
+  const handleAddPiece = (kind: CustomPartKind, role?: CustomPartRole) => {
+    if (!editable) return;
+    const id = genId();
+    const created = createPartPreset(assembly, kind, id, {
+      ...(role ? { role } : {}),
+    });
+    const finalPart = snapEnabled ? snapAssemblyPart(assembly, created).part : created;
+    mutateAssembly((cur) => addAssemblyPart(cur, finalPart));
+    setSelectedPartId(finalPart.id);
+    setConfigTab('structure');
   };
 
-  const setParam = (key: string, value: number | string | boolean): string | null => {
-    setDraft((prev) => ({ ...prev, params: { ...prev.params, [key]: value } }));
-    return null;
+  const handleUpdatePart = (
+    partId: string,
+    patch: Partial<Omit<CustomAssemblyPart, 'id'>>,
+    applySnap = false,
+  ) => {
+    if (!editable) return;
+    mutateAssembly((cur) => {
+      let next = updateAssemblyPart(cur, partId, patch);
+      if (applySnap && snapEnabled) {
+        const updated = next.parts.find((p) => p.id === partId);
+        if (updated) {
+          const snapped = snapAssemblyPart(next, updated).part;
+          next = updateAssemblyPart(next, partId, snapped);
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSplitCell = (cellIdx: number, action: CellSplitAction) => {
+    if (!editable) return;
+    const cell = interiorCells[cellIdx];
+    if (!cell) return;
+    mutateAssembly((cur) => splitCell(cur, cell, action, splitCount, genId));
   };
 
   const commitToProject = (asNew: boolean, goToPlan: boolean) => {
     setFeedback(null);
     let targetId: string | null = null;
-    const isUpdate =
-      !asNew && draft.editingObjectId !== null && draft.editingObjectId in doc.objects;
+    const isUpdate = !asNew && meta.editingObjectId !== null && meta.editingObjectId in doc.objects;
+
+    // Dacă itemul original din catalogSnapshot are limite vechi mai mici decât noua dimensiune,
+    // plasăm ca `custom.assembly` (50..6000 mm) la creare nouă.
+    const effectiveItem = isUpdate
+      ? meta.item
+      : assembly.size.widthMm < meta.item.sizeLimits.widthMm.min ||
+          assembly.size.widthMm > meta.item.sizeLimits.widthMm.max ||
+          assembly.size.depthMm < meta.item.sizeLimits.depthMm.min ||
+          assembly.size.depthMm > meta.item.sizeLimits.depthMm.max ||
+          assembly.size.heightMm < meta.item.sizeLimits.heightMm.min ||
+          assembly.size.heightMm > meta.item.sizeLimits.heightMm.max
+        ? FREE_ASSEMBLY_ITEM
+        : meta.item;
 
     const r = session.apply(
-      isUpdate ? `Actualizează „${draft.name}”` : `Plasează „${draft.name}”`,
+      isUpdate ? `Actualizează „${meta.name}”` : `Plasează „${meta.name}”`,
       (d) => {
         let cur = d;
-        if (isUpdate && draft.editingObjectId) {
-          targetId = draft.editingObjectId;
+        if (isUpdate && meta.editingObjectId) {
+          targetId = meta.editingObjectId;
           const up = updateObject(cur, targetId, {
-            name: draft.name.trim() || null,
-            size: draft.size,
-            params: draft.params,
-            colorHex: draft.colorHex,
+            name: meta.name.trim() || null,
+            size: assembly.size,
+            params: meta.params,
+            colorHex: meta.colorHex,
+            customAssembly: assembly,
           });
           if (!up.ok) return up;
           cur = up.value;
         } else {
-          const place = suggestPlacement(cur, draft.item, draft.size, selectGeometry(cur));
+          const place = suggestPlacement(cur, effectiveItem, assembly.size, selectGeometry(cur));
           const added = addObject(
             cur,
-            draft.item,
+            effectiveItem,
             {
               position: place.position,
               rotationDeg: place.rotationDeg,
               wallId: place.wallId,
-              size: draft.size,
-              params: draft.params,
-              colorHex: draft.colorHex,
+              size: assembly.size,
+              params: effectiveItem.id === meta.item.id ? meta.params : {},
+              colorHex: meta.colorHex,
+              customAssembly: assembly,
             },
             genId,
           );
           if (!added.ok) return added;
           cur = added.value.doc;
           targetId = added.value.objectId;
-          if (draft.name.trim() && draft.name.trim() !== draft.item.name.ro) {
-            const renamed = updateObject(cur, targetId, { name: draft.name.trim() });
+          if (meta.name.trim() && meta.name.trim() !== effectiveItem.name.ro) {
+            const renamed = updateObject(cur, targetId, { name: meta.name.trim() });
             if (!renamed.ok) return renamed;
             cur = renamed.value;
           }
         }
 
-        // Aplică finisajele pe sloturi (body, front, top, metal)
+        // Sincronizează finisajele de bază pe cele 4 sloturi ale obiectului
+        const slotMap: Record<ObjectFinishSlot, string> = {
+          body: assembly.defaults.bodyMaterialId,
+          front: assembly.defaults.frontMaterialId,
+          top: assembly.defaults.topMaterialId,
+          metal: assembly.defaults.hardwareMaterialId,
+        };
         for (const slot of OBJECT_FINISH_SLOTS) {
-          const fid = draft.slotMaterials[slot];
+          const fid = slotMap[slot];
           const target = { kind: 'objectSlot' as const, objectId: targetId!, slot };
-          if (fid) {
-            const mat =
-              cur.catalogSnapshot.finishes[fid] ?? FURNITURE_MATERIALS.find((m) => m.id === fid);
-            if (mat) {
-              const applied = applyFinish(cur, mat, target, genId);
-              if (!applied.ok) return applied;
-              cur = applied.value.doc;
-            }
+          const mat =
+            cur.catalogSnapshot.finishes[fid] ?? FURNITURE_MATERIALS.find((m) => m.id === fid);
+          if (mat) {
+            const applied = applyFinish(cur, mat, target, genId);
+            if (!applied.ok) return applied;
+            cur = applied.value.doc;
           } else {
             const cleared = clearFinish(cur, target);
             if (cleared.ok) cur = cleared.value;
           }
         }
 
-        // Sincronizează costul estimat din debitare în bugetul proiectului (suprascriere de preț unitar)
+        // Sincronizează costul real din fișa de debitare în bugetul proiectului
         const priceSync = setLineOverride(cur, `object:${targetId!}`, {
           unitPriceMinor: cutList.cost.totalMinor,
-          note: `Mobilă la comandă: ${draft.size.widthMm}×${draft.size.depthMm}×${draft.size.heightMm} mm (${cutList.boardAreaGrossM2} m² placă, ${cutList.edgeBandMl} ml cant)`,
+          note: `Mobilă la comandă Puzzle: ${assembly.size.widthMm}×${assembly.size.depthMm}×${assembly.size.heightMm} mm · ${assembly.parts.length} piese · ${cutList.sheetsNeeded} coli (${cutList.nesting.overallUtilizationPct}% utiliz.) · ${cutList.edgeBandMl} ml cant`,
         });
         if (priceSync.ok) cur = priceSync.value;
 
@@ -310,12 +617,12 @@ export function CustomFurnitureStudio({
     }
 
     if (targetId) {
-      setDraft((prev) => ({ ...prev, editingObjectId: targetId }));
+      setMeta((prev) => ({ ...prev, editingObjectId: targetId }));
       setFeedback({
         tone: 'success',
         text: isUpdate
-          ? `Piesa „${draft.name}” a fost actualizată în plan și în buget.`
-          : `Piesa „${draft.name}” a fost plasată în plan și adăugată în buget.`,
+          ? `Piesa „${meta.name}” a fost actualizată în plan și în buget.`
+          : `Piesa „${meta.name}” a fost plasată în plan și sincronizată în buget.`,
       });
       onPlacedInPlan(targetId, goToPlan);
     }
@@ -323,13 +630,29 @@ export function CustomFurnitureStudio({
 
   const exportCsv = () => {
     downloadTextFile(
-      cutListFileName(draft.name),
-      cutListToCsv(draft.name, draft.size, cutList, ';'),
+      cutListFileName(meta.name),
+      cutListToCsv(meta.name, assembly.size, cutList, ';'),
       'text/csv',
     );
   };
 
-  const L = draft.item.sizeLimits;
+  const exportXlsx = async () => {
+    setExportingXlsx(true);
+    try {
+      const { cutListXlsxBlob } = await import('./cutListXlsx');
+      const blob = await cutListXlsxBlob(meta.name, assembly.size, cutList, currency);
+      downloadBlob(cutListXlsxFileName(meta.name), blob);
+    } catch {
+      setFeedback({ tone: 'error', text: 'Exportul Excel (.xlsx) a eșuat.' });
+    } finally {
+      setExportingXlsx(false);
+    }
+  };
+
+  const selectedPartMaterialId = selectedPart
+    ? resolvePartMaterialId(assembly, selectedPart)
+    : getDefaultMaterialForSlot(assembly.defaults, activeMaterialSlot);
+  const selectedPartSpec = getFurnitureMaterialSpec(selectedPartMaterialId);
 
   return (
     <section
@@ -337,42 +660,161 @@ export function CustomFurnitureStudio({
       className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row"
       data-testid="custom-furniture-studio"
     >
-      {/* COLOANA STÂNGA: Șabloane parametrice + Piese în proiect */}
+      {/* COLOANA STÂNGA: Pornire (De la zero / Șabloane) + Piese Puzzle + Arbore piese + Piese proiect */}
       <aside
-        aria-label="Șabloane și piese la comandă"
-        className="studio-scroll flex shrink-0 flex-col gap-4 border-b border-stone-200 bg-surface p-3 lg:w-[252px] lg:overflow-y-auto lg:border-r lg:border-b-0"
+        aria-label="Piese puzzle, șabloane și arbore"
+        className="studio-scroll flex shrink-0 flex-col gap-3 border-b border-stone-200 bg-surface p-3 lg:w-[272px] lg:overflow-y-auto lg:border-r lg:border-b-0"
       >
+        {/* Pornire rapidă: De la zero vs Șabloane convertibile */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <h2 className="text-[11px] font-semibold tracking-wider text-stone-500 uppercase">
-              + Nou la comandă
+              Constructor Puzzle
             </h2>
             <Badge tone="warning">La mm</Badge>
           </div>
-          <ul className="space-y-1.5">
-            {CUSTOM_TEMPLATES.map((tpl) => {
-              const active = draft.editingObjectId === null && draft.item.id === tpl.id;
+          <Button
+            variant={
+              meta.editingObjectId === null && assembly.templateId === 'empty'
+                ? 'primary'
+                : 'secondary'
+            }
+            size="sm"
+            disabled={!editable}
+            className="w-full justify-start"
+            onClick={() => resetWith(initFromTemplate(FREE_ASSEMBLY_ITEM))}
+            data-testid="custom-start-empty"
+          >
+            <IconPlus size={14} />
+            De la zero (Corp liber)
+          </Button>
+        </div>
+
+        {/* Catalog Piese de Puzzle (+ Adaugă placă / modul) */}
+        <InspectorSection title="Adaugă piese de puzzle" defaultOpen testId="puzzle-palette">
+          <div className="space-y-2">
+            {PALETTE_GROUPS.map((grp) => (
+              <div key={grp.title} className="space-y-1">
+                <p className="text-[10px] font-semibold text-stone-400 uppercase">{grp.title}</p>
+                <div className="grid grid-cols-2 gap-1">
+                  {grp.items.map((it) => (
+                    <button
+                      key={`${it.kind}-${it.role ?? 'def'}`}
+                      type="button"
+                      disabled={!editable}
+                      onClick={() => handleAddPiece(it.kind, it.role)}
+                      data-testid={it.role === 'top' ? 'puzzle-add-top' : `puzzle-add-${it.kind}`}
+                      className="flex items-center gap-1 rounded-lg border border-stone-200 bg-surface-subtle px-2 py-1.5 text-left text-[11px] font-medium text-stone-800 transition-colors hover:border-teal-600/50 hover:bg-teal-50/60 hover:text-teal-950 disabled:opacity-40"
+                    >
+                      <IconPlus size={11} className="shrink-0 text-teal-700" />
+                      <span className="truncate">{it.short}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </InspectorSection>
+
+        {/* Arbore de piese (Outliner sincronizat bidirecțional cu 3D) */}
+        <InspectorSection
+          title="Arbore de piese"
+          badge={`${assembly.parts.length}`}
+          defaultOpen
+          testId="puzzle-outliner"
+        >
+          {assembly.parts.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-stone-200 p-2.5 text-[11px] text-stone-500">
+              Pânza este goală. Adaugă plăci din catalogul de mai sus sau alege un șablon
+              convertibil.
+            </p>
+          ) : (
+            <ul className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
+              {assembly.parts.map((part) => {
+                const isSel = selectedPartId === part.id;
+                const isCol = collidingPartIds.includes(part.id);
+                const matSpec = getFurnitureMaterialSpec(resolvePartMaterialId(assembly, part));
+                return (
+                  <li key={part.id} className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedPartId(part.id);
+                        setConfigTab('structure');
+                      }}
+                      onMouseEnter={() => setHoveredPartId(part.id)}
+                      onMouseLeave={() => setHoveredPartId(null)}
+                      data-testid={`outliner-part-${part.id}`}
+                      aria-pressed={isSel}
+                      className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border px-2 py-1 text-left transition-colors ${
+                        isSel
+                          ? 'border-teal-700 bg-teal-50 text-teal-950'
+                          : isCol
+                            ? 'border-red-300 bg-red-50/70 text-red-950'
+                            : 'border-stone-200/80 bg-surface-subtle text-stone-800 hover:bg-surface'
+                      }`}
+                    >
+                      <span
+                        className="h-3 w-3 shrink-0 rounded-sm border border-stone-300"
+                        style={{ backgroundColor: matSpec.appearance.baseColorHex }}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[11px] font-medium">{part.name}</span>
+                        <span className="block truncate text-[9px] tabular-nums text-stone-500">
+                          {part.widthMm}×{part.depthMm}×{part.heightMm} · g{part.thicknessMm}
+                        </span>
+                      </span>
+                      {isCol ? (
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full bg-red-600"
+                          title="Coliziune detectată"
+                        />
+                      ) : null}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!editable}
+                      aria-label={`Șterge ${part.name}`}
+                      onClick={() => {
+                        mutateAssembly((cur) => removeAssemblyPart(cur, part.id));
+                        if (selectedPartId === part.id) setSelectedPartId(null);
+                      }}
+                      className="flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-stone-400 hover:bg-red-50 hover:text-red-700 disabled:opacity-40"
+                    >
+                      <IconTrash size={12} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </InspectorSection>
+
+        {/* Șabloane convertibile în puzzle */}
+        <InspectorSection title="Șabloane convertibile" defaultOpen testId="custom-templates-list">
+          <ul className="space-y-1">
+            {CONVERTIBLE_TEMPLATES.map((tpl) => {
+              const active = meta.editingObjectId === null && assembly.templateId === tpl.recipe.id;
               return (
                 <li key={tpl.id}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setDraft(draftFromTemplate(tpl));
-                      setFeedback(null);
-                    }}
+                    disabled={!editable}
+                    onClick={() => resetWith(initFromTemplate(tpl))}
                     data-testid={`custom-template-${tpl.id}`}
-                    className={`flex w-full items-start gap-2.5 rounded-xl border p-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-teal-700 ${
+                    className={`flex w-full items-start gap-2 rounded-xl border p-2 text-left transition-colors ${
                       active
                         ? 'border-amber-600/60 bg-amber-50/70 text-stone-950 shadow-2xs'
                         : 'border-stone-200 bg-surface-subtle text-stone-800 hover:border-stone-300 hover:bg-surface'
                     }`}
                   >
                     <IconCustomFurniture
-                      size={16}
+                      size={15}
                       className={active ? 'mt-0.5 text-amber-700' : 'mt-0.5 text-stone-400'}
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold">{tpl.name.ro}</p>
+                      <p className="truncate text-[11px] font-semibold">{tpl.name.ro}</p>
                       <p className="text-[10px] tabular-nums text-stone-500">
                         {tpl.defaultSize.widthMm} × {tpl.defaultSize.depthMm} ×{' '}
                         {tpl.defaultSize.heightMm} mm
@@ -383,31 +825,29 @@ export function CustomFurnitureStudio({
               );
             })}
           </ul>
-        </div>
+        </InspectorSection>
 
-        <div className="space-y-2 border-t border-stone-200/80 pt-3">
-          <h2 className="text-[11px] font-semibold tracking-wider text-stone-500 uppercase">
-            Piese în proiect ({projectCustomObjects.length})
-          </h2>
+        {/* Piese existente în proiect */}
+        <InspectorSection
+          title="Piese în proiect"
+          badge={`${projectCustomObjects.length}`}
+          defaultOpen
+        >
           {projectCustomObjects.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-stone-200 p-3 text-xs text-stone-500">
-              Nu ai plasat încă piese la comandă în acest proiect. Configurează un șablon și apasă
-              „Plasează în plan”.
+            <p className="rounded-xl border border-dashed border-stone-200 p-2.5 text-[11px] text-stone-500">
+              Nu ai plasat încă piese la comandă în acest proiect.
             </p>
           ) : (
             <ul className="space-y-1" data-testid="custom-project-pieces">
               {projectCustomObjects.map(({ obj, item }) => {
-                const active = draft.editingObjectId === obj.id;
+                const active = meta.editingObjectId === obj.id;
                 return (
                   <li key={obj.id}>
                     <button
                       type="button"
-                      onClick={() => {
-                        setDraft(draftFromExisting(obj, item, doc));
-                        setFeedback(null);
-                      }}
+                      onClick={() => resetWith(initFromExisting(obj, item, doc))}
                       data-testid={`custom-piece-${obj.id}`}
-                      className={`flex w-full flex-col rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                      className={`flex w-full flex-col rounded-xl border px-2.5 py-1.5 text-left transition-colors ${
                         active
                           ? 'border-teal-700 bg-teal-50 text-teal-950'
                           : 'border-stone-200 bg-surface-subtle text-stone-800 hover:bg-surface'
@@ -425,27 +865,116 @@ export function CustomFurnitureStudio({
               })}
             </ul>
           )}
-        </div>
+        </InspectorSection>
       </aside>
 
-      {/* COLOANA CENTRALĂ: Preview 3D Izolat + Floating Controls */}
-      <div className="relative flex min-h-[22rem] min-w-0 flex-1 flex-col bg-canvas">
+      {/* COLOANA CENTRALĂ: Preview 3D Interactiv (Puzzle Viewer) + Alerte coliziuni + Floating Controls */}
+      <div className="relative flex min-h-[24rem] min-w-0 flex-1 flex-col bg-canvas">
         {renderPreview({
-          pieceName: draft.name,
-          recipe: draft.item.recipe,
-          sizeMm: draft.size,
-          params: draft.params,
-          colorHex: draft.colorHex,
+          pieceName: meta.name,
+          recipe: meta.item.recipe,
+          sizeMm: assembly.size,
+          params: meta.params,
+          colorHex: meta.colorHex,
           slotLooks,
           hideFronts,
           viewPreset,
           viewNonce,
           showDimensions,
+          assembly,
+          selectedPartId,
+          onSelectPart: (id) => {
+            setSelectedPartId(id);
+            if (id) setConfigTab((prev) => (prev === 'cutlist' ? 'structure' : prev));
+          },
+          hoveredPartId,
+          onHoverPart: setHoveredPartId,
+          explodePct,
+          displayMode,
+          collidingPartIds,
         })}
 
-        {/* Floating Bottom Controls Pill */}
-        <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex flex-wrap items-center justify-center gap-2">
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-full border border-stone-200/90 bg-surface/92 px-2 py-1 shadow-md backdrop-blur-md">
+        {/* Avertisment coliziuni cu acțiune rapidă „Ajustează automat” */}
+        {collisions.length > 0 ? (
+          <div
+            role="status"
+            data-testid="puzzle-collision-banner"
+            className="absolute top-14 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-red-300 bg-red-50/95 px-3 py-1.5 text-xs text-red-900 shadow-md backdrop-blur-md"
+          >
+            <span className="font-semibold">
+              {collisions.length}{' '}
+              {collisions.length === 1 ? 'suprapunere detectată' : 'suprapuneri detectate'}
+            </span>
+            <span className="hidden text-[11px] text-red-700 sm:inline">
+              ({collisions[0]!.nameA} ↔ {collisions[0]!.nameB})
+            </span>
+            <Button
+              variant="danger"
+              size="xs"
+              disabled={!editable}
+              onClick={() => mutateAssembly((cur) => autoTrimCollisions(cur))}
+              data-testid="puzzle-auto-trim"
+            >
+              Ajustează automat
+            </Button>
+          </div>
+        ) : null}
+
+        {/* Floating Bottom Controls Pill: Undo/Redo + Explode Slider + Toggles + 6 Vederi */}
+        <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex flex-col items-center gap-1.5">
+          {/* Bară Exploded View + Display + Undo/Redo */}
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-stone-200/90 bg-surface/94 px-2.5 py-1.5 shadow-md backdrop-blur-md">
+            <div className="flex items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 rounded-full"
+                disabled={history.past.length === 0 || !editable}
+                onClick={undo}
+                aria-label="Anulează (Ctrl+Z)"
+                title="Anulează (Ctrl+Z)"
+                data-testid="custom-undo"
+              >
+                <IconUndo size={13} />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 rounded-full"
+                disabled={history.future.length === 0 || !editable}
+                onClick={redo}
+                aria-label="Refă (Ctrl+Y)"
+                title="Refă (Ctrl+Y)"
+                data-testid="custom-redo"
+              >
+                <IconRedo size={13} />
+              </Button>
+            </div>
+
+            <span className="h-4 w-px bg-stone-200" aria-hidden="true" />
+
+            {/* Slider Vedere Explodată (Puzzle) */}
+            <label className="flex items-center gap-1.5 text-[11px] font-medium text-stone-700">
+              <IconLayers size={13} className="text-teal-700" />
+              <span>Explodat</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={explodePct}
+                onChange={(e) => setExplodePct(Number(e.target.value))}
+                aria-label="Vedere explodată puzzle"
+                data-testid="custom-explode-slider"
+                className="h-1.5 w-20 cursor-pointer accent-teal-700"
+              />
+              <span className="w-7 text-right text-[10px] tabular-nums text-stone-500">
+                {explodePct}%
+              </span>
+            </label>
+
+            <span className="h-4 w-px bg-stone-200" aria-hidden="true" />
+
             <Button
               variant={hideFronts ? 'primary' : 'ghost'}
               size="xs"
@@ -455,8 +984,9 @@ export function CustomFurnitureStudio({
               data-testid="custom-toggle-interior"
             >
               {hideFronts ? <IconEyeOff size={13} /> : <IconEye size={13} />}
-              {hideFronts ? 'Cu uși' : 'Vezi interiorul (fără uși)'}
+              {hideFronts ? 'Cu fronturi' : 'Fără fronturi'}
             </Button>
+
             <Button
               variant={showDimensions ? 'secondary' : 'ghost'}
               size="xs"
@@ -468,13 +998,32 @@ export function CustomFurnitureStudio({
               <IconRuler size={13} />
               Cote
             </Button>
-            <span className="mx-0.5 h-4 w-px bg-stone-200" aria-hidden="true" />
+
+            <Button
+              variant={displayMode !== 'solid' ? 'secondary' : 'ghost'}
+              size="xs"
+              className="rounded-full"
+              onClick={() =>
+                setDisplayMode((m) =>
+                  m === 'solid' ? 'xray' : m === 'xray' ? 'wireframe' : 'solid',
+                )
+              }
+              data-testid="custom-display-mode"
+            >
+              {displayMode === 'solid' ? 'Solid' : displayMode === 'xray' ? 'X-Ray' : 'Wireframe'}
+            </Button>
+          </div>
+
+          {/* Bară 6 vederi rapide */}
+          <div className="pointer-events-auto flex flex-wrap items-center gap-0.5 rounded-full border border-stone-200/90 bg-surface/92 px-2 py-0.5 shadow-sm backdrop-blur-md">
             {(
               [
                 ['perspective', '3D'],
                 ['front', 'Față'],
-                ['side', 'Lateral'],
-                ['top', 'De sus'],
+                ['back', 'Spate'],
+                ['left', 'Stânga'],
+                ['right', 'Dreapta'],
+                ['top', 'Sus'],
               ] as const
             ).map(([preset, label]) => (
               <Button
@@ -494,24 +1043,25 @@ export function CustomFurnitureStudio({
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7 rounded-full"
+              className="h-6 w-6 rounded-full"
               aria-label="Resetează unghiul 3D"
               title="Resetează unghiul 3D"
               onClick={() => {
                 setViewPreset('perspective');
+                setExplodePct(0);
                 setViewNonce((n) => n + 1);
               }}
             >
-              <IconRotateCcw size={13} />
+              <IconRotateCcw size={12} />
             </Button>
           </div>
         </div>
       </div>
 
-      {/* COLOANA DREAPTA: Configurator Parametric + Materiale + Fișă Debitare */}
+      {/* COLOANA DREAPTA: Inspector placă & gabarit | Materiale & canturi | Debitare 2D & Cost */}
       <aside
-        aria-label="Configurator piesă"
-        className="flex shrink-0 flex-col border-t border-stone-200 bg-surface lg:w-[336px] lg:border-t-0 lg:border-l"
+        aria-label="Configurator piesă și debitare"
+        className="flex shrink-0 flex-col border-t border-stone-200 bg-surface lg:w-[376px] lg:border-t-0 lg:border-l"
       >
         {/* Sub-taburi Configurator */}
         <div className="border-b border-stone-200 p-2.5">
@@ -553,219 +1103,715 @@ export function CustomFurnitureStudio({
 
           {configTab === 'structure' ? (
             <div className="space-y-3" data-testid="custom-panel-structure">
+              {/* INSPECTOR PLACĂ SELECTATĂ */}
+              {selectedPart ? (
+                <div
+                  className="space-y-3 rounded-xl border border-teal-700/35 bg-teal-50/35 p-2.5"
+                  data-testid="selected-part-inspector"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-semibold tracking-wider text-teal-800 uppercase">
+                        Placă selectată · {PART_KIND_LABELS[selectedPart.kind]}
+                      </p>
+                      <p className="truncate text-xs font-semibold text-stone-900">
+                        {selectedPart.name}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPartId(null)}
+                      className="text-[11px] font-medium text-stone-500 underline hover:text-stone-900"
+                    >
+                      Deselectează
+                    </button>
+                  </div>
+
+                  {/* Acțiuni rapide puzzle pe placă */}
+                  <div className="grid grid-cols-4 gap-1">
+                    <Button
+                      size="xs"
+                      disabled={!editable}
+                      onClick={() => {
+                        mutateAssembly((cur) => {
+                          const p = cur.parts.find((x) => x.id === selectedPart.id);
+                          if (!p) return cur;
+                          return updateAssemblyPart(cur, p.id, snapAssemblyPart(cur, p).part);
+                        });
+                      }}
+                      data-testid="part-action-snap"
+                    >
+                      Snap
+                    </Button>
+                    <Button
+                      size="xs"
+                      disabled={!editable}
+                      onClick={() => {
+                        mutateAssembly((cur) => {
+                          const p = cur.parts.find((x) => x.id === selectedPart.id);
+                          if (!p) return cur;
+                          return updateAssemblyPart(cur, p.id, autoFitPart(cur, p));
+                        });
+                      }}
+                      data-testid="part-action-autofit"
+                    >
+                      Auto-Fit
+                    </Button>
+                    <Button
+                      size="xs"
+                      disabled={!editable}
+                      onClick={handleDuplicateSelected}
+                      data-testid="part-action-duplicate"
+                    >
+                      <IconCopy size={11} />
+                      Dup.
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="xs"
+                      disabled={!editable}
+                      onClick={handleDeleteSelected}
+                      data-testid="part-action-delete"
+                    >
+                      <IconTrash size={11} />
+                      Șterge
+                    </Button>
+                  </div>
+
+                  <TextField
+                    label="Denumire placă"
+                    value={selectedPart.name}
+                    disabled={!editable}
+                    testId="part-name-input"
+                    onCommit={(v) => {
+                      handleUpdatePart(selectedPart.id, { name: v || selectedPart.name });
+                      return null;
+                    }}
+                  />
+
+                  {/* Dimensiuni live placă */}
+                  <div className="space-y-2">
+                    <LiveMmInput
+                      label="Lungime (X)"
+                      value={selectedPart.widthMm}
+                      min={10}
+                      max={6000}
+                      showSlider
+                      disabled={!editable}
+                      testId="part-width"
+                      onChange={(widthMm) => handleUpdatePart(selectedPart.id, { widthMm })}
+                    />
+                    <LiveMmInput
+                      label="Adâncime (Z)"
+                      value={selectedPart.depthMm}
+                      min={3}
+                      max={6000}
+                      showSlider
+                      disabled={!editable}
+                      testId="part-depth"
+                      onChange={(depthMm) => handleUpdatePart(selectedPart.id, { depthMm })}
+                    />
+                    <LiveMmInput
+                      label="Înălțime (Y)"
+                      value={selectedPart.heightMm}
+                      min={3}
+                      max={6000}
+                      showSlider
+                      disabled={!editable}
+                      testId="part-height"
+                      onChange={(heightMm) => handleUpdatePart(selectedPart.id, { heightMm })}
+                    />
+                  </div>
+
+                  {/* Grosime reală + Rotație */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <span className="block text-[11px] font-medium text-stone-600">
+                        Grosime ({selectedPartSpec.family.toUpperCase()})
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {selectedPartSpec.thicknessOptionsMm.map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            disabled={!editable}
+                            onClick={() => handleUpdatePart(selectedPart.id, { thicknessMm: t })}
+                            data-testid={`part-thickness-${t}`}
+                            className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                              selectedPart.thicknessMm === t
+                                ? 'border-teal-700 bg-teal-700 text-white'
+                                : 'border-stone-200 bg-surface text-stone-700 hover:bg-stone-100'
+                            }`}
+                          >
+                            {t} mm
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="block text-[11px] font-medium text-stone-600">
+                        Rotație placă
+                      </span>
+                      <Button
+                        size="xs"
+                        disabled={!editable}
+                        className="w-full"
+                        onClick={() =>
+                          mutateAssembly((cur) => rotateAssemblyPart(cur, selectedPart.id))
+                        }
+                        data-testid="part-rotate-btn"
+                      >
+                        <IconRotateCw size={12} />
+                        {selectedPart.rotationDeg}° →{' '}
+                        {selectedPart.rotationDeg === 0 ? '90°' : '0°'}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Poziție live (X, Y, Z) */}
+                  <div className="space-y-1.5 border-t border-teal-700/20 pt-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-semibold tracking-wider text-stone-500 uppercase">
+                        Poziție în ansamblu (mm)
+                      </span>
+                      <label className="flex cursor-pointer items-center gap-1 text-[10px] text-stone-600">
+                        <input
+                          type="checkbox"
+                          checked={snapEnabled}
+                          onChange={(e) => setSnapEnabled(e.target.checked)}
+                          className="h-3 w-3 accent-teal-700"
+                        />
+                        Snap magnetic
+                      </label>
+                    </div>
+                    <LiveMmInput
+                      label="Poziție X (stânga)"
+                      value={selectedPart.x}
+                      min={0}
+                      max={6000}
+                      disabled={!editable}
+                      testId="part-pos-x"
+                      onChange={(x) => handleUpdatePart(selectedPart.id, { x }, true)}
+                    />
+                    <LiveMmInput
+                      label="Poziție Y (înălțime)"
+                      value={selectedPart.y}
+                      min={0}
+                      max={6000}
+                      disabled={!editable}
+                      testId="part-pos-y"
+                      onChange={(y) => handleUpdatePart(selectedPart.id, { y }, true)}
+                    />
+                    <LiveMmInput
+                      label="Poziție Z (spate → față)"
+                      value={selectedPart.z}
+                      min={0}
+                      max={6000}
+                      disabled={!editable}
+                      testId="part-pos-z"
+                      onChange={(z) => handleUpdatePart(selectedPart.id, { z }, true)}
+                    />
+                  </div>
+
+                  {/* Opțiuni specifice (spate, mânere, sticlă) */}
+                  {selectedPart.kind === 'back' ? (
+                    <SelectField
+                      label="Montaj panou spate"
+                      value={selectedPart.backMount ?? 'applied'}
+                      options={[
+                        { value: 'applied', label: 'Aplicat pe spate' },
+                        { value: 'grooved', label: 'Încastrat în falț / canal' },
+                      ]}
+                      disabled={!editable}
+                      onChange={(v) => {
+                        handleUpdatePart(selectedPart.id, { backMount: v });
+                        return null;
+                      }}
+                    />
+                  ) : null}
+
+                  {selectedPart.kind === 'door_glass' ? (
+                    <SelectField
+                      label="Panou sticlă / oglindă"
+                      value={selectedPart.glassMaterialId ?? 'mat.furn.glass-clear'}
+                      options={GLASS_SPECS.map((g) => ({ value: g.id, label: g.name }))}
+                      disabled={!editable}
+                      onChange={(v) => {
+                        handleUpdatePart(selectedPart.id, { glassMaterialId: v });
+                        return null;
+                      }}
+                    />
+                  ) : null}
+
+                  {selectedPart.kind.startsWith('door_') ||
+                  selectedPart.kind === 'drawer' ||
+                  selectedPart.kind === 'handle' ? (
+                    <SelectField
+                      label="Tip deschidere / mâner"
+                      value={selectedPart.handleStyle ?? 'bar'}
+                      options={[
+                        { value: 'bar', label: 'Mâner bară / buton' },
+                        { value: 'gola', label: 'Profil aluminiu Gola' },
+                        { value: 'push', label: 'Push-to-open (fără mâner)' },
+                      ]}
+                      disabled={!editable}
+                      onChange={(v) => {
+                        handleUpdatePart(selectedPart.id, { handleStyle: v });
+                        return null;
+                      }}
+                    />
+                  ) : null}
+
+                  {/* Material rapid + Direcție fibră */}
+                  <div className="space-y-1.5 border-t border-teal-700/20 pt-2">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-medium text-stone-700">
+                        Material: <strong>{selectedPartSpec.name}</strong>
+                      </span>
+                      <Button
+                        size="xs"
+                        onClick={() => {
+                          setMaterialScope('part');
+                          setConfigTab('materials');
+                        }}
+                        data-testid="part-change-material-btn"
+                      >
+                        Schimbă material
+                      </Button>
+                    </div>
+                    <SelectField<GrainDirection>
+                      label="Direcție fibră"
+                      value={selectedPart.grain}
+                      options={[
+                        { value: 'length', label: 'De-a lungul lungimii (L)' },
+                        { value: 'width', label: 'De-a lungul lățimii (l)' },
+                        { value: 'none', label: 'Fără fibră (rotire liberă la croiere)' },
+                      ]}
+                      disabled={!editable}
+                      testId="part-grain-select"
+                      onChange={(grain) => {
+                        handleUpdatePart(selectedPart.id, { grain });
+                        return null;
+                      }}
+                    />
+                  </div>
+
+                  {/* Cant ABS / PVC / Furnir per muchie */}
+                  <div className="space-y-1.5 border-t border-teal-700/20 pt-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-semibold tracking-wider text-stone-500 uppercase">
+                        Cant ABS per muchie
+                      </span>
+                      <div className="flex gap-1">
+                        {(
+                          [
+                            ['front_only', 'Față'],
+                            ['all_2', '4×2mm'],
+                            ['none', 'Fără'],
+                          ] as const
+                        ).map(([preset, lbl]) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            disabled={!editable}
+                            onClick={() =>
+                              handleUpdatePart(selectedPart.id, { edges: edgePreset(preset) })
+                            }
+                            className="rounded bg-stone-100 px-1.5 py-0.5 text-[9px] font-semibold text-stone-700 hover:bg-stone-200"
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          ['front', 'Față (L1)'],
+                          ['back', 'Spate (L2)'],
+                          ['left', 'Stânga (l1)'],
+                          ['right', 'Dreapta (l2)'],
+                        ] as const
+                      ).map(([edgeKey, edgeLabel]) => (
+                        <SelectField<EdgeBandThickness>
+                          key={edgeKey}
+                          label={edgeLabel}
+                          value={selectedPart.edges[edgeKey]}
+                          options={EDGE_BAND_THICKNESSES.map((t) => ({
+                            value: t,
+                            label: t === 'none' ? 'Fără' : `${t} mm`,
+                          }))}
+                          disabled={!editable}
+                          testId={`part-edge-${edgeKey}`}
+                          onChange={(val) => {
+                            const nextEdges: CustomPartEdges = {
+                              ...selectedPart.edges,
+                              [edgeKey]: val,
+                            };
+                            handleUpdatePart(selectedPart.id, { edges: nextEdges });
+                            return null;
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* DENUMIRE & REDIMENSIONARE GLOBALĂ INTELIGENTĂ */}
               <TextField
-                label="Denumire piesă"
-                value={draft.name}
+                label="Denumire piesă mobilier"
+                value={meta.name}
                 disabled={!editable}
                 testId="custom-piece-name"
                 onCommit={(v) => {
-                  setDraft((prev) => ({ ...prev, name: v || prev.item.name.ro }));
+                  setMeta((prev) => ({ ...prev, name: v || prev.item.name.ro }));
                   return null;
                 }}
               />
 
-              <InspectorSection title="Dimensiuni (mm)" defaultOpen>
-                <div className="grid grid-cols-3 gap-1.5">
-                  <NumberField
-                    label="Lățime"
-                    hint={`${L.widthMm.min}–${L.widthMm.max}`}
-                    unit="mm"
-                    value={draft.size.widthMm}
+              <InspectorSection
+                title="Dimensiuni globale (Parametric Resize)"
+                badge="păstrează grosimea"
+                defaultOpen
+              >
+                <p className="text-[11px] text-stone-500">
+                  La redimensionare, plăcile se repoziționează proporțional păstrând exact grosimea
+                  reală (ex. 18 mm rămâne 18 mm).
+                </p>
+                <LiveMmInput
+                  label="Lățime totală"
+                  value={assembly.size.widthMm}
+                  min={50}
+                  max={6000}
+                  showSlider
+                  disabled={!editable}
+                  testId="custom-width"
+                  onChange={(widthMm) =>
+                    mutateAssembly((cur) => resizeAssemblySmart(cur, { widthMm }))
+                  }
+                />
+                <LiveMmInput
+                  label="Adâncime totală"
+                  value={assembly.size.depthMm}
+                  min={50}
+                  max={6000}
+                  showSlider
+                  disabled={!editable}
+                  testId="custom-depth"
+                  onChange={(depthMm) =>
+                    mutateAssembly((cur) => resizeAssemblySmart(cur, { depthMm }))
+                  }
+                />
+                <LiveMmInput
+                  label="Înălțime totală"
+                  value={assembly.size.heightMm}
+                  min={50}
+                  max={6000}
+                  showSlider
+                  disabled={!editable}
+                  testId="custom-height"
+                  onChange={(heightMm) =>
+                    mutateAssembly((cur) => resizeAssemblySmart(cur, { heightMm }))
+                  }
+                />
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <SelectField
+                    label="Grosime implicită carcasă"
+                    value={String(assembly.defaults.defaultThicknessMm)}
+                    options={[
+                      { value: '16', label: '16 mm' },
+                      { value: '18', label: '18 mm (standard)' },
+                      { value: '19', label: '19 mm (MDF)' },
+                      { value: '25', label: '25 mm' },
+                      { value: '26', label: '26 mm (lemn)' },
+                      { value: '36', label: '36 mm (dublat)' },
+                    ]}
                     disabled={!editable}
-                    min={L.widthMm.min}
-                    step={10}
-                    testId="custom-width"
-                    onCommit={(v) => updateSize('widthMm', v)}
+                    onChange={(v) => {
+                      mutateAssembly((cur) => ({
+                        ...cur,
+                        defaults: { ...cur.defaults, defaultThicknessMm: Number(v) },
+                      }));
+                      return null;
+                    }}
                   />
-                  <NumberField
-                    label="Adâncime"
-                    hint={`${L.depthMm.min}–${L.depthMm.max}`}
-                    unit="mm"
-                    value={draft.size.depthMm}
+                  <SelectField
+                    label="Rost fronturi (uși/sertare)"
+                    value={String(assembly.defaults.frontGapMm)}
+                    options={[
+                      { value: '0', label: '0 mm (lipit)' },
+                      { value: '2', label: '2 mm' },
+                      { value: '3', label: '3 mm (standard)' },
+                      { value: '4', label: '4 mm' },
+                    ]}
                     disabled={!editable}
-                    min={L.depthMm.min}
-                    step={10}
-                    testId="custom-depth"
-                    onCommit={(v) => updateSize('depthMm', v)}
-                  />
-                  <NumberField
-                    label="Înălțime"
-                    hint={`${L.heightMm.min}–${L.heightMm.max}`}
-                    unit="mm"
-                    value={draft.size.heightMm}
-                    disabled={!editable}
-                    min={L.heightMm.min}
-                    step={10}
-                    testId="custom-height"
-                    onCommit={(v) => updateSize('heightMm', v)}
+                    onChange={(v) => {
+                      mutateAssembly((cur) => ({
+                        ...cur,
+                        defaults: { ...cur.defaults, frontGapMm: Number(v) },
+                      }));
+                      return null;
+                    }}
                   />
                 </div>
               </InspectorSection>
 
-              <InspectorSection title="Compartimentare & structură" defaultOpen>
-                {Object.entries(draft.item.paramSpecs).map(([key, spec]) => {
-                  const current = draft.params[key] ?? spec.default;
-                  if (spec.type === 'number') {
-                    return (
-                      <NumberField
-                        key={key}
-                        label={paramLabel(key)}
-                        hint={`${spec.min}–${spec.max}`}
-                        value={Number(current)}
-                        disabled={!editable}
-                        min={spec.min}
-                        step={spec.step}
-                        testId={`custom-param-${key}`}
-                        onCommit={(v) => {
-                          if (v < spec.min || v > spec.max || !Number.isInteger(v))
-                            return `Între ${spec.min} și ${spec.max}.`;
-                          return setParam(key, v);
-                        }}
-                      />
-                    );
-                  }
-                  if (spec.type === 'enum') {
-                    return (
-                      <SelectField
-                        key={key}
-                        label={paramLabel(key)}
-                        value={String(current)}
-                        options={spec.options.map((o) => ({ value: o, label: optionLabel(o) }))}
-                        disabled={!editable}
-                        testId={`custom-param-${key}`}
-                        onChange={(v) => setParam(key, v)}
-                      />
-                    );
-                  }
-                  return (
-                    <label
-                      key={key}
-                      className="flex min-h-8 cursor-pointer items-center gap-2 text-xs text-stone-800"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={Boolean(current)}
-                        disabled={!editable}
-                        onChange={(e) => setParam(key, e.target.checked)}
-                        className="h-3.5 w-3.5 accent-teal-700"
-                        data-testid={`custom-param-${key}`}
-                      />
-                      {paramLabel(key)}
-                    </label>
-                  );
-                })}
+              {/* ÎMPĂRȚIRE RAPIDĂ DE CELULĂ (QUICK SPLIT) */}
+              <InspectorSection
+                title="Împărțire rapidă celule (Split)"
+                badge={`${interiorCells.length} zone`}
+                defaultOpen={interiorCells.length > 0 && !selectedPart}
+                testId="puzzle-cells"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-stone-600">Număr elemente (N):</span>
+                  <div className="flex gap-1">
+                    {[2, 3, 4, 5].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setSplitCount(n)}
+                        data-testid={`split-count-${n}`}
+                        className={`h-6 w-6 rounded text-xs font-semibold tabular-nums ${
+                          splitCount === n
+                            ? 'bg-teal-700 text-white'
+                            : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {interiorCells.length === 0 ? (
+                  <p className="text-[11px] text-stone-500">
+                    Adaugă laterale și capac/fund pentru a detecta celule interioare.
+                  </p>
+                ) : (
+                  <ul className="max-h-44 space-y-1.5 overflow-y-auto">
+                    {interiorCells.slice(0, 8).map((cell, idx) => (
+                      <li
+                        key={cell.id}
+                        className="rounded-lg border border-stone-200 bg-surface-subtle p-2"
+                      >
+                        <p className="mb-1 text-[11px] font-semibold text-stone-800">
+                          {cell.label}
+                        </p>
+                        <div className="grid grid-cols-2 gap-1">
+                          <Button
+                            size="xs"
+                            disabled={!editable}
+                            onClick={() => handleSplitCell(idx, 'vertical_zones')}
+                            data-testid={`split-cell-${idx}-vertical`}
+                          >
+                            Împarte în {splitCount} zone
+                          </Button>
+                          <Button
+                            size="xs"
+                            disabled={!editable}
+                            onClick={() => handleSplitCell(idx, 'horizontal_shelves')}
+                            data-testid={`split-cell-${idx}-shelves`}
+                          >
+                            +{splitCount} polițe
+                          </Button>
+                          <Button
+                            size="xs"
+                            disabled={!editable}
+                            onClick={() => handleSplitCell(idx, 'drawers')}
+                            data-testid={`split-cell-${idx}-drawers`}
+                          >
+                            +{splitCount} sertare
+                          </Button>
+                          <Button
+                            size="xs"
+                            disabled={!editable}
+                            onClick={() => handleSplitCell(idx, 'doors')}
+                            data-testid={`split-cell-${idx}-doors`}
+                          >
+                            +{splitCount === 1 ? '1 ușă' : `${splitCount} uși`}
+                          </Button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </InspectorSection>
             </div>
           ) : null}
 
           {configTab === 'materials' ? (
             <div className="space-y-3" data-testid="custom-panel-materials">
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold tracking-wider text-stone-500 uppercase">
-                  Alege zona de finisat
-                </p>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {OBJECT_FINISH_SLOTS.map((slot) => {
-                    const assignedId = draft.slotMaterials[slot];
-                    const mat = FURNITURE_MATERIALS.find((m) => m.id === assignedId);
-                    const active = activeSlot === slot;
-                    return (
-                      <button
-                        key={slot}
-                        type="button"
-                        onClick={() => setActiveSlot(slot)}
-                        data-testid={`custom-slot-${slot}`}
-                        className={`flex flex-col rounded-xl border p-2 text-left transition-colors ${
-                          active
-                            ? 'border-teal-700 bg-teal-50 text-teal-950'
-                            : 'border-stone-200 bg-surface-subtle text-stone-800 hover:bg-surface'
-                        }`}
-                      >
-                        <span className="text-[11px] font-semibold">
-                          {SLOT_LABELS_CUSTOM[slot]}
-                        </span>
-                        <span className="truncate text-[10px] text-stone-500">
-                          {mat ? mat.name.ro : `Implicit (${OBJECT_SLOT_LABEL[slot]})`}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+              {/* Mod aplicare: global pe categorii vs override placă individuală */}
+              <div
+                role="group"
+                aria-label="Mod aplicare materiale"
+                className="grid grid-cols-2 gap-1 rounded-lg bg-stone-100 p-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => setMaterialScope('global')}
+                  aria-pressed={materialScope === 'global'}
+                  data-testid="material-scope-global"
+                  className={`rounded-md px-2 py-1 text-[11px] font-medium ${
+                    materialScope === 'global'
+                      ? 'bg-surface text-stone-950 shadow-2xs'
+                      : 'text-stone-600'
+                  }`}
+                >
+                  Implicit pe categorii
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedPart}
+                  onClick={() => setMaterialScope('part')}
+                  aria-pressed={materialScope === 'part'}
+                  data-testid="material-scope-part"
+                  className={`rounded-md px-2 py-1 text-[11px] font-medium disabled:opacity-40 ${
+                    materialScope === 'part'
+                      ? 'bg-teal-700 text-white shadow-2xs'
+                      : 'text-stone-600'
+                  }`}
+                >
+                  {selectedPart ? `Placă: ${selectedPart.name.slice(0, 14)}` : 'Selectează o placă'}
+                </button>
               </div>
 
-              <div className="space-y-1.5 border-t border-stone-200/80 pt-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold tracking-wider text-stone-500 uppercase">
-                    Decor PAL / MDF / Metal
-                  </span>
-                  {draft.slotMaterials[activeSlot] ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraft((prev) => {
-                          const next = { ...prev.slotMaterials };
-                          delete next[activeSlot];
-                          return { ...prev, slotMaterials: next };
-                        })
-                      }
-                      className="text-[11px] font-medium text-stone-500 underline hover:text-stone-900"
-                    >
-                      Resetează zona
-                    </button>
-                  ) : null}
-                </div>
-                <ul className="space-y-1">
-                  {FURNITURE_MATERIALS.map((mat) => {
-                    const selected = draft.slotMaterials[activeSlot] === mat.id;
-                    return (
-                      <li key={mat.id}>
+              {materialScope === 'global' || !selectedPart ? (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-semibold tracking-wider text-stone-500 uppercase">
+                    Alege categoria implicită
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {SLOT_META.map((s) => {
+                      const assignedId = getDefaultMaterialForSlot(assembly.defaults, s.key);
+                      const spec = getFurnitureMaterialSpec(assignedId);
+                      const active = activeMaterialSlot === s.key;
+                      return (
                         <button
+                          key={s.key}
                           type="button"
-                          disabled={!editable}
-                          onClick={() =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              slotMaterials: { ...prev.slotMaterials, [activeSlot]: mat.id },
-                            }))
-                          }
-                          data-testid={`custom-mat-${mat.id}`}
-                          className={`flex w-full items-center gap-2.5 rounded-xl border p-2 text-left transition-colors ${
-                            selected
+                          onClick={() => setActiveMaterialSlot(s.key)}
+                          data-testid={`custom-slot-${s.testSlot}`}
+                          className={`flex items-center gap-2 rounded-xl border p-2 text-left transition-colors ${
+                            active
                               ? 'border-teal-700 bg-teal-50 text-teal-950'
                               : 'border-stone-200 bg-surface-subtle text-stone-800 hover:bg-surface'
                           }`}
                         >
-                          <MaterialSwatchThumb finish={mat} />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-medium">{mat.name.ro}</p>
-                            <p className="text-[10px] text-stone-500">
-                              +{formatMoney(mat.unitPriceMinor, currency)}/zonă
-                            </p>
-                          </div>
+                          <span
+                            className="h-5 w-5 shrink-0 rounded border border-stone-300"
+                            style={{ backgroundColor: spec.appearance.baseColorHex }}
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[11px] font-semibold">
+                              {s.label}
+                            </span>
+                            <span className="block truncate text-[10px] text-stone-500">
+                              {spec.name}
+                            </span>
+                          </span>
                         </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between rounded-xl border border-teal-700/30 bg-teal-50/50 p-2 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-teal-950">{selectedPart.name}</p>
+                    <p className="text-[10px] text-teal-800">
+                      Rol: {ROLE_LABELS[selectedPart.role]} ·{' '}
+                      {selectedPart.materialId ? 'Material personalizat' : 'Moștenește implicit'}
+                    </p>
+                  </div>
+                  {selectedPart.materialId ? (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdatePart(selectedPart.id, { materialId: undefined })}
+                      className="text-[10px] font-semibold text-teal-800 underline"
+                    >
+                      Resetează
+                    </button>
+                  ) : null}
+                </div>
+              )}
+
+              <MaterialPicker
+                selectedMaterialId={
+                  materialScope === 'part' && selectedPart
+                    ? selectedPartMaterialId
+                    : getDefaultMaterialForSlot(assembly.defaults, activeMaterialSlot)
+                }
+                selectedThicknessMm={
+                  materialScope === 'part' && selectedPart
+                    ? selectedPart.thicknessMm
+                    : activeMaterialSlot === 'body'
+                      ? assembly.defaults.defaultThicknessMm
+                      : undefined
+                }
+                currency={currency}
+                disabled={!editable}
+                onSelectMaterial={(spec) => {
+                  if (materialScope === 'part' && selectedPart) {
+                    const nextT = spec.thicknessOptionsMm.includes(selectedPart.thicknessMm)
+                      ? selectedPart.thicknessMm
+                      : spec.defaultThicknessMm;
+                    handleUpdatePart(selectedPart.id, {
+                      materialId: spec.id,
+                      thicknessMm: nextT,
+                      grain: spec.hasGrain
+                        ? selectedPart.grain === 'none'
+                          ? 'length'
+                          : selectedPart.grain
+                        : 'none',
+                    });
+                  } else {
+                    mutateAssembly((cur) => ({
+                      ...cur,
+                      defaults: setDefaultMaterialForSlot(
+                        cur.defaults,
+                        activeMaterialSlot,
+                        spec.id,
+                      ),
+                    }));
+                  }
+                }}
+                onSelectThickness={(thicknessMm) => {
+                  if (materialScope === 'part' && selectedPart) {
+                    handleUpdatePart(selectedPart.id, { thicknessMm });
+                  } else if (activeMaterialSlot === 'body') {
+                    mutateAssembly((cur) => ({
+                      ...cur,
+                      defaults: { ...cur.defaults, defaultThicknessMm: thicknessMm },
+                    }));
+                  }
+                }}
+              />
             </div>
           ) : null}
 
           {configTab === 'cutlist' ? (
             <div className="space-y-3" data-testid="custom-panel-cutlist">
-              {/* KPI rezumat materiale */}
+              {/* KPI rezumat debitare & 2D Nesting */}
               <div className="grid grid-cols-2 gap-1.5">
                 <div className="rounded-xl border border-stone-200 bg-surface-subtle p-2.5">
-                  <p className="text-[10px] font-medium text-stone-500 uppercase">Plăci PAL/MDF</p>
+                  <p className="text-[10px] font-medium text-stone-500 uppercase">
+                    Plăci & Croiere 2D
+                  </p>
                   <p
                     className="mt-0.5 text-sm font-semibold tabular-nums text-stone-900"
                     data-testid="cutlist-area"
                   >
-                    {cutList.boardAreaGrossM2} m²
+                    {cutList.boardAreaNetM2} m² net
                   </p>
                   <p className="text-[10px] tabular-nums text-stone-500">
-                    ~{cutList.sheetsNeeded} {cutList.sheetsNeeded === 1 ? 'coală' : 'coli'} (cu 15%
-                    pierdere)
+                    <strong>{cutList.sheetsNeeded}</strong>{' '}
+                    {cutList.sheetsNeeded === 1 ? 'coală' : 'coli'} ·{' '}
+                    {cutList.nesting.overallUtilizationPct}% utilizat (
+                    {cutList.nesting.overallWastePct}% pierdere)
                   </p>
                 </div>
                 <div className="rounded-xl border border-stone-200 bg-surface-subtle p-2.5">
@@ -777,40 +1823,76 @@ export function CustomFurnitureStudio({
                     {cutList.edgeBandMl} ml
                   </p>
                   <p className="text-[10px] tabular-nums text-stone-500">
-                    Spate PFL: {cutList.backAreaM2} m²
+                    0.4 mm: {cutList.edgeBand04Ml} ml · 2 mm: {cutList.edgeBand2Ml} ml
                   </p>
                 </div>
               </div>
 
+              {/* Diagramă 2D de croiere pe coli */}
+              <InspectorSection
+                title="Diagramă 2D de croiere (Nesting)"
+                badge={`${cutList.sheetsNeeded} coli`}
+                defaultOpen
+              >
+                <NestingDiagram nesting={cutList.nesting} />
+              </InspectorSection>
+
+              {/* Defalcare materiale reale */}
+              {cutList.byMaterial.length > 0 ? (
+                <InspectorSection title="Sumar pe materiale reale" defaultOpen>
+                  <ul className="space-y-1 text-[11px]" data-testid="cutlist-by-material">
+                    {cutList.byMaterial.map((g) => (
+                      <li
+                        key={`${g.materialId}-${g.thicknessMm}`}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-stone-200/80 bg-surface-subtle px-2 py-1.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-stone-800">
+                            {g.materialName} ({g.thicknessMm} mm)
+                          </p>
+                          <p className="text-[10px] text-stone-500">
+                            {g.familyLabel} · {g.panelCount} piese · {g.netAreaM2} m² ·{' '}
+                            {formatMoney(g.unitPriceM2Minor, currency)}/m²
+                          </p>
+                        </div>
+                        <span className="shrink-0 font-semibold tabular-nums text-stone-900">
+                          {formatMoney(g.costMinor, currency)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </InspectorSection>
+              ) : null}
+
               {/* Tabel panouri de debitat */}
               <InspectorSection
-                title="Panouri de debitat"
+                title="Fișă de debitare (Cut List)"
                 badge={`${cutList.panels.reduce((s, p) => s + p.qty, 0)} buc`}
                 defaultOpen
               >
                 <div className="overflow-x-auto rounded-lg border border-stone-200">
-                  <table className="w-full text-left text-[11px]" data-testid="cutlist-table">
-                    <thead className="bg-stone-100 text-[10px] text-stone-600 uppercase">
+                  <table className="w-full text-left text-[10px]" data-testid="cutlist-table">
+                    <thead className="bg-stone-100 text-[9px] text-stone-600 uppercase">
                       <tr>
-                        <th className="px-2 py-1.5 font-semibold">Piesă</th>
-                        <th className="px-2 py-1.5 text-right font-semibold">mm</th>
-                        <th className="px-2 py-1.5 text-right font-semibold">Buc</th>
+                        <th className="px-2 py-1.5 font-semibold">Piesă / Material</th>
+                        <th className="px-1.5 py-1.5 text-right font-semibold">L×l×g</th>
+                        <th className="px-1.5 py-1.5 text-right font-semibold">Buc</th>
                       </tr>
                     </thead>
                     <tbody>
                       {cutList.panels.map((p) => (
-                        <tr key={p.id} className="border-t border-stone-200/80">
+                        <tr key={p.id} className="border-t border-stone-200/70">
                           <td className="px-2 py-1.5">
-                            <span className="font-medium text-stone-900">{p.part}</span>
-                            <span className="block text-[10px] text-stone-500">
-                              {p.thicknessMm} mm
+                            <span className="block font-medium text-stone-800">{p.part}</span>
+                            <span className="block text-[9px] text-stone-500">
+                              {p.material} · {p.edgeSummary}
                             </span>
                           </td>
-                          <td className="px-2 py-1.5 text-right tabular-nums text-stone-700">
-                            {p.lengthMm}×{p.widthMm}
+                          <td className="px-1.5 py-1.5 text-right tabular-nums whitespace-nowrap text-stone-700">
+                            {p.lengthMm}×{p.widthMm}×{p.thicknessMm}
                           </td>
-                          <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-stone-900">
-                            {p.qty}×
+                          <td className="px-1.5 py-1.5 text-right font-semibold tabular-nums text-stone-900">
+                            {p.qty}
                           </td>
                         </tr>
                       ))}
@@ -819,18 +1901,25 @@ export function CustomFurnitureStudio({
                 </div>
               </InspectorSection>
 
-              {/* Feronerie */}
-              <InspectorSection title="Feronerie & accesorii" defaultOpen>
+              {/* Feronerie & accesorii */}
+              <InspectorSection
+                title="Feronerie & accesorii"
+                badge={`${cutList.hardware.length} tipuri`}
+                defaultOpen={false}
+              >
                 <ul className="space-y-1 text-xs">
                   {cutList.hardware.map((h) => (
-                    <li key={h.id} className="flex items-baseline justify-between gap-2">
-                      <span className="text-stone-700">
-                        <strong className="tabular-nums text-stone-900">
-                          {h.qty} {h.unit}
-                        </strong>{' '}
-                        {h.name}
+                    <li
+                      key={h.id}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-surface-subtle px-2 py-1.5"
+                    >
+                      <span className="min-w-0 flex-1 truncate text-[11px] text-stone-700">
+                        {h.name}{' '}
+                        <span className="tabular-nums text-stone-500">
+                          ({h.qty} {h.unit})
+                        </span>
                       </span>
-                      <span className="shrink-0 tabular-nums text-stone-600">
+                      <span className="shrink-0 font-medium tabular-nums text-stone-900">
                         {formatMoney(h.totalMinor, currency)}
                       </span>
                     </li>
@@ -838,94 +1927,121 @@ export function CustomFurnitureStudio({
                 </ul>
               </InspectorSection>
 
-              {/* Defalcare cost */}
-              <div className="rounded-xl border border-stone-200 bg-surface-subtle p-2.5 text-xs">
-                <dl className="space-y-1 tabular-nums text-stone-600">
-                  <div className="flex justify-between">
-                    <dt>Plăci PAL/MDF + PFL</dt>
-                    <dd>
-                      {formatMoney(cutList.cost.boardsMinor + cutList.cost.backMinor, currency)}
-                    </dd>
+              {/* Defalcare cost total */}
+              <div className="space-y-1 rounded-xl border border-stone-200 bg-surface-subtle p-2.5 text-xs">
+                <div className="flex justify-between text-stone-600">
+                  <span>Plăci (PAL / MDF / Lemn / Placaj / Blat)</span>
+                  <span className="tabular-nums">
+                    {formatMoney(cutList.cost.boardsMinor, currency)}
+                  </span>
+                </div>
+                {cutList.cost.backMinor > 0 ? (
+                  <div className="flex justify-between text-stone-600">
+                    <span>Spate PFL / HDF ({cutList.backAreaM2} m²)</span>
+                    <span className="tabular-nums">
+                      {formatMoney(cutList.cost.backMinor, currency)}
+                    </span>
                   </div>
-                  <div className="flex justify-between">
-                    <dt>Cant ABS & debitare CNC</dt>
-                    <dd>
-                      {formatMoney(
-                        cutList.cost.edgeBandMinor + cutList.cost.cuttingMinor,
-                        currency,
-                      )}
-                    </dd>
+                ) : null}
+                {cutList.cost.glassMinor > 0 ? (
+                  <div className="flex justify-between text-stone-600">
+                    <span>Sticlă / Oglindă ({cutList.glassAreaM2} m²)</span>
+                    <span className="tabular-nums">
+                      {formatMoney(cutList.cost.glassMinor, currency)}
+                    </span>
                   </div>
-                  <div className="flex justify-between">
-                    <dt>Feronerie</dt>
-                    <dd>{formatMoney(cutList.cost.hardwareMinor, currency)}</dd>
-                  </div>
-                  <div className="flex justify-between border-t border-stone-200 pt-1.5 font-semibold text-stone-950">
-                    <dt>Total estimativ corp</dt>
-                    <dd data-testid="cutlist-total">
-                      {formatMoney(cutList.cost.totalMinor, currency)}
-                    </dd>
-                  </div>
-                </dl>
+                ) : null}
+                <div className="flex justify-between text-stone-600">
+                  <span>Cant ABS (0.4 mm & 2 mm)</span>
+                  <span className="tabular-nums">
+                    {formatMoney(cutList.cost.edgeBandMinor, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-stone-600">
+                  <span>Debitare & găurire CNC</span>
+                  <span className="tabular-nums">
+                    {formatMoney(cutList.cost.cuttingMinor, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-stone-600">
+                  <span>Feronerie & accesorii</span>
+                  <span className="tabular-nums">
+                    {formatMoney(cutList.cost.hardwareMinor, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between border-t border-stone-200 pt-1.5 font-semibold text-stone-950">
+                  <span>Total estimativ (demo)</span>
+                  <span className="tabular-nums" data-testid="cutlist-total">
+                    {formatMoney(cutList.cost.totalMinor, currency)}
+                  </span>
+                </div>
               </div>
 
-              <Button
-                variant="secondary"
-                size="sm"
-                className="w-full"
-                onClick={exportCsv}
-                data-testid="cutlist-export-csv"
-              >
-                <IconDownload size={14} />
-                Exportă CSV debitare (atelier)
-              </Button>
+              {/* Export CSV & Excel (.xlsx) */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <Button size="sm" onClick={exportCsv} data-testid="cutlist-export-csv">
+                  <IconDownload size={13} />
+                  Export CSV
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={exportingXlsx}
+                  onClick={() => void exportXlsx()}
+                  data-testid="cutlist-export-xlsx"
+                >
+                  <IconDownload size={13} />
+                  {exportingXlsx ? 'Export…' : 'Export Excel (.xlsx)'}
+                </Button>
+              </div>
             </div>
           ) : null}
         </div>
 
-        {/* Sticky Footer CTA: Preț live + Plasează / Actualizează în plan */}
-        <div className="shrink-0 space-y-2 border-t border-stone-200 bg-surface p-3">
-          <div className="flex items-baseline justify-between text-xs">
-            <span className="text-stone-500">Cost estimat (demonstrativ)</span>
-            <span className="text-sm font-bold tabular-nums text-stone-950">
+        {/* Footer Sticky: Cost live + Plasează / Actualizează în plan */}
+        <div className="space-y-2 border-t border-stone-200 bg-surface-subtle p-3">
+          <div className="flex items-baseline justify-between">
+            <span className="text-[11px] font-medium text-stone-500">
+              Cost estimat ({assembly.parts.length} piese ·{' '}
+              {
+                FURNITURE_FAMILY_LABELS[
+                  getFurnitureMaterialSpec(assembly.defaults.bodyMaterialId).family
+                ]
+              }
+              )
+            </span>
+            <span
+              className="text-base font-bold tabular-nums text-stone-950"
+              data-testid="custom-live-price"
+            >
               {formatMoney(cutList.cost.totalMinor, currency)}
             </span>
           </div>
-          {draft.editingObjectId ? (
-            <div className="grid grid-cols-2 gap-1.5">
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={!editable}
-                onClick={() => commitToProject(false, false)}
-                data-testid="custom-update-in-plan"
-              >
-                Actualizează
-              </Button>
+          <div className="flex gap-1.5">
+            <Button
+              variant="primary"
+              size="sm"
+              className="flex-1"
+              disabled={!editable || assembly.parts.length === 0}
+              onClick={() => commitToProject(false, true)}
+              data-testid="custom-place-in-plan"
+            >
+              <IconPlan2D size={14} />
+              {meta.editingObjectId ? 'Actualizează în plan' : 'Plasează în plan'}
+            </Button>
+            {meta.editingObjectId ? (
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={!editable}
-                onClick={() => commitToProject(false, true)}
-                data-testid="custom-open-in-plan"
+                disabled={!editable || assembly.parts.length === 0}
+                onClick={() => commitToProject(true, false)}
+                title="Salvează ca piesă nouă separată în proiect"
+                data-testid="custom-save-as-new"
               >
-                <IconPlan2D size={14} />
-                Vezi în 2D
+                <IconPlus size={14} />
+                Nouă
               </Button>
-            </div>
-          ) : (
-            <Button
-              variant="primary"
-              size="md"
-              className="w-full"
-              disabled={!editable}
-              onClick={() => commitToProject(true, true)}
-              data-testid="custom-place-in-plan"
-            >
-              <IconPlus size={15} />
-              Plasează în plan
-            </Button>
-          )}
+            ) : null}
+          </div>
         </div>
       </aside>
     </section>

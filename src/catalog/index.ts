@@ -4,6 +4,11 @@ import { BUILTIN_ITEMS } from './items';
 
 export { BUILTIN_ITEMS } from './items';
 export { RECIPES, buildParts, resolveRecipe, type Recipe } from './recipes';
+export {
+  assemblyToParts,
+  type AssemblyRenderOptions,
+  type AssemblyRenderPart,
+} from './assembly';
 export { buildMesh, partTriangles, SEGMENTS, type Mesh } from './mesh';
 export { buildPreview, type Preview, type PreviewPolygon } from './preview';
 export {

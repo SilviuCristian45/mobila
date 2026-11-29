@@ -2,8 +2,11 @@
 
 import type { PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import {
+  getFurnitureMaterialSpec,
+  partBounds,
   rectInteriorSize,
   resolveLook,
+  resolvePartMaterialId,
   roomEdges,
   type GeometryModel,
   type Opening,
@@ -244,6 +247,27 @@ function ObjectShape({
         strokeDasharray={suspended ? `${6 / zoom} ${4 / zoom}` : undefined}
         vectorEffect="non-scaling-stroke"
       />
+      {o.customAssembly && o.customAssembly.parts.length > 0
+        ? o.customAssembly.parts.slice(0, 60).map((part) => {
+            const b = partBounds(part);
+            const mat = getFurnitureMaterialSpec(resolvePartMaterialId(o.customAssembly!, part));
+            return (
+              <rect
+                key={part.id}
+                x={b.minX - w / 2}
+                y={b.minZ - d / 2}
+                width={Math.max(4, b.maxX - b.minX)}
+                height={Math.max(4, b.maxZ - b.minZ)}
+                fill={mat.appearance.baseColorHex}
+                fillOpacity={0.5}
+                stroke={selected ? '#0f766e' : '#78716c'}
+                strokeWidth={0.75}
+                vectorEffect="non-scaling-stroke"
+                pointerEvents="none"
+              />
+            );
+          })
+        : null}
       <line
         x1={-w / 2}
         y1={d / 2}

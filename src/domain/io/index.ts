@@ -57,8 +57,11 @@ export function exportProject(
 }
 
 export type Migration = (raw: Record<string, unknown>) => Record<string, unknown>;
-/** `migrations[n]` migrează de la versiunea n la n+1. Nu există încă nicio versiune anterioară publicată. */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = {};
+/** `migrations[n]` migrează de la versiunea n la n+1. */
+export const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  /** v1 → v2: adaugă suport opțional pentru `objects[id].customAssembly` (obiectele v1 rămân 100% compatibile). */
+  1: (raw) => ({ ...raw }),
+};
 
 export function migrateToLatest(
   raw: Record<string, unknown>,

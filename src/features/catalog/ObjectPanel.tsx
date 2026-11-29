@@ -137,6 +137,7 @@ export function ObjectPanel({
           params={object.params}
           colorHex={object.colorHex}
           slots={slotLooks}
+          customAssembly={object.customAssembly}
           px={52}
         />
         <div className="min-w-0 flex-1">

@@ -125,7 +125,7 @@ describe('restoreSnapshot: documente invalide (nu de altă versiune) și cazuril
     const archived = after.snapshots.filter((s) => s.reason === 'pre-overwrite');
     expect(archived).toHaveLength(1);
     expect(archived[0]!.data).toEqual(damaged); // identic cu rândul brut, inclusiv câmpul necunoscut
-    expect(archived[0]!.schemaVersion).toBe(1);
+    expect(archived[0]!.schemaVersion).toBe(2);
     expect(after.snapshots.some((s) => s.id === snapId)).toBe(true); // copia originală e păstrată
     expect(after.document).toMatchObject({ revision: 2, data: { name: 'Din copie' } });
     expect(after.meta).toMatchObject({ revision: 2, name: 'Din copie' });

@@ -1376,12 +1376,122 @@ const streetLamp: Recipe = {
   },
 };
 
-// ───────────── mobilă la comandă (parametrice cu interior detaliat + _hideFronts) ─────────────
+// ───────────── mobilă la comandă (parametrice cu interior detaliat + _hideFronts + Puzzle) ─────────────
+
+function compactCustomCarcass(w: number, h: number, d: number): Part[] {
+  const b = builder(w, h, d);
+  const t = lim(0.018, Math.min(w, h, d) * 0.16);
+  b.box(0, 0, 0, t, h, d, 'body');
+  b.box(w - t, 0, 0, w, h, d, 'body');
+  b.box(t, 0, 0, w - t, t, d, 'body');
+  b.box(t, h - t, 0, w - t, h, d, 'body');
+  b.box(t, t, 0, w - t, h - t, lim(0.006, d * 0.15), 'light');
+  return b.parts;
+}
+
+const customAssembly: Recipe = {
+  id: 'custom-assembly',
+  version: 1,
+  build: ([w, h, d]) => compactCustomCarcass(w, h, d),
+};
+
+const customTvConsole: Recipe = {
+  id: 'custom-tv-console',
+  version: 1,
+  build: ([w, h, d], p) => {
+    if (Math.min(w, h, d) < 0.25) return compactCustomCarcass(w, h, d);
+    const b = builder(w, h, d);
+    const hideFronts = bool(p, '_hideFronts', false);
+    const t = lim(str(p, 'boardMm', '18') === '36' ? 0.036 : 0.018, Math.min(w, h, d) * 0.08);
+    const legH = lim(0.14, h * 0.28);
+    const topT = lim(0.025, h * 0.1);
+    const topY = h - topT;
+    const frontT = hideFronts ? 0 : lim(0.018, d * 0.1);
+    const bodyD = d - frontT;
+    const ls = lim(0.03, w * 0.05);
+    for (const x of [0.03, w - 0.03 - ls])
+      for (const z of [0.03, Math.max(0.04, bodyD - 0.03 - ls)])
+        b.box(x, 0, z, x + ls, legH, z + ls, 'metal');
+    b.box(0, legH, 0, t, topY, bodyD, 'body');
+    b.box(w - t, legH, 0, w, topY, bodyD, 'body');
+    b.box(t, legH, 0, w - t, legH + t, bodyD, 'body');
+    b.box(0, topY, 0, w, h, d, 'wood');
+    b.box(t, legH + t, 0, w - t, topY, 0.006, 'light');
+    const colW = (w - 4 * t) / 3;
+    b.box(t + colW, legH + t, 0.006, t + colW + t, topY, bodyD, 'body');
+    b.box(w - t - colW - t, legH + t, 0.006, w - t - colW, topY, bodyD, 'body');
+    b.box(t + colW + t, legH + (topY - legH) * 0.5, 0.006, w - t - colW - t, legH + (topY - legH) * 0.5 + t, bodyD - 0.01, 'body');
+    if (!hideFronts) {
+      b.box(0.003, legH + 0.003, bodyD, t + colW - 0.003, topY - 0.003, d, 'accent');
+      b.box(w - t - colW + 0.003, legH + 0.003, bodyD, w - 0.003, topY - 0.003, d, 'accent');
+    }
+    return b.parts;
+  },
+};
+
+const customCorner: Recipe = {
+  id: 'custom-corner',
+  version: 1,
+  build: ([w, h, d], p) => {
+    if (Math.min(w, h, d) < 0.25) return compactCustomCarcass(w, h, d);
+    const b = builder(w, h, d);
+    const hideFronts = bool(p, '_hideFronts', false);
+    const t = lim(str(p, 'boardMm', '18') === '36' ? 0.036 : 0.018, Math.min(w, h, d) * 0.06);
+    const baseH = lim(0.1, h * 0.18);
+    const topT = lim(0.038, h * 0.08);
+    const topY = h - topT;
+    const armD = Math.min(0.58, d * 0.55);
+    const armW = Math.min(0.58, w * 0.55);
+    b.box(0, topY, 0, w, h, armD, 'wood');
+    b.box(0, topY, armD, armW, h, d, 'wood');
+    b.box(0.02, 0, 0.02, w - 0.02, baseH, armD - 0.04, 'dark');
+    b.box(0.02, 0, armD - 0.04, armW - 0.04, baseH, d - 0.04, 'dark');
+    b.box(0, baseH, 0, t, topY, d - 0.02, 'body');
+    b.box(w - t, baseH, 0, w, topY, armD - 0.02, 'body');
+    b.box(t, baseH, 0, w - t, baseH + t, armD - 0.02, 'body');
+    b.box(t, baseH, armD - 0.02, armW - 0.02, baseH + t, d - 0.02, 'body');
+    if (!hideFronts) {
+      b.box(armW + 0.004, baseH + 0.004, armD - 0.02, w - 0.004, topY - 0.004, armD, 'accent');
+      b.box(0.004, baseH + 0.004, d - 0.02, armW - 0.004, topY - 0.004, d, 'accent');
+    }
+    return b.parts;
+  },
+};
+
+const customIsland: Recipe = {
+  id: 'custom-island',
+  version: 1,
+  build: ([w, h, d], p) => {
+    if (Math.min(w, h, d) < 0.25) return compactCustomCarcass(w, h, d);
+    const b = builder(w, h, d);
+    const hideFronts = bool(p, '_hideFronts', false);
+    const t = lim(str(p, 'boardMm', '18') === '36' ? 0.036 : 0.018, Math.min(w, h, d) * 0.06);
+    const baseH = lim(0.1, h * 0.18);
+    const topT = lim(0.038, h * 0.08);
+    const topY = h - topT;
+    const bodyD = d * 0.72;
+    b.box(0, topY, 0, w, h, d, 'wood');
+    b.box(0.02, 0, 0.02, w - 0.02, baseH, bodyD - 0.04, 'dark');
+    b.box(0, baseH, 0, t, topY, bodyD, 'body');
+    b.box(w - t, baseH, 0, w, topY, bodyD, 'body');
+    b.box(t, baseH, 0, w - t, baseH + t, bodyD, 'body');
+    b.box(w / 2 - t / 2, baseH + t, 0.01, w / 2 + t / 2, topY, bodyD, 'body');
+    b.box(t, baseH + t, 0, w - t, topY, 0.018, 'body');
+    if (!hideFronts) {
+      const drH = (topY - baseH) / 3;
+      for (let i = 0; i < 3; i++) {
+        b.box(0.004, baseH + i * drH + 0.004, bodyD, w / 2 - 0.004, baseH + (i + 1) * drH - 0.004, bodyD + 0.018, 'accent');
+      }
+    }
+    return b.parts;
+  },
+};
 
 const customWardrobe: Recipe = {
   id: 'custom-wardrobe',
   version: 1,
   build: ([w, h, d], p) => {
+    if (Math.min(w, h, d) < 0.35) return compactCustomCarcass(w, h, d);
     const b = builder(w, h, d);
     const cols = int(p, 'columns', 3, 1, 6);
     const doorStyle = str(p, 'doorStyle', 'hinged');
@@ -1529,6 +1639,7 @@ const customKitchen: Recipe = {
   id: 'custom-kitchen',
   version: 1,
   build: ([w, h, d], p) => {
+    if (Math.min(w, h, d) < 0.28) return compactCustomCarcass(w, h, d);
     const b = builder(w, h, d);
     const unitType = str(p, 'unitType', 'base');
     const frontStyle = str(p, 'frontStyle', 'combo');
@@ -1655,6 +1766,7 @@ const customBookcase: Recipe = {
   id: 'custom-bookcase',
   version: 1,
   build: ([w, h, d], p) => {
+    if (Math.min(w, h, d) < 0.25) return compactCustomCarcass(w, h, d);
     const b = builder(w, h, d);
     const cols = int(p, 'columns', 3, 1, 6);
     const rows = int(p, 'rows', 5, 2, 8);
@@ -1738,6 +1850,7 @@ const customDesk: Recipe = {
   id: 'custom-desk',
   version: 1,
   build: ([w, h, d], p) => {
+    if (Math.min(w, h, d) < 0.3) return compactCustomCarcass(w, h, d);
     const b = builder(w, h, d);
     const drawersSide = str(p, 'drawersSide', 'right');
     const drawersCount = int(p, 'drawersCount', 3, 1, 5);
@@ -1859,10 +1972,14 @@ export const RECIPES: Readonly<Record<string, Recipe>> = Object.fromEntries(
     vehicle,
     gazebo,
     streetLamp,
+    customAssembly,
     customWardrobe,
     customKitchen,
     customBookcase,
     customDesk,
+    customTvConsole,
+    customCorner,
+    customIsland,
   ].map((r) => [r.id, r]),
 );
 

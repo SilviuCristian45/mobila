@@ -6,7 +6,7 @@ import { z } from 'zod';
 // o încălcare chiar dacă excepția e prinsă. Validarea e identică; doar generarea de cod la rulare e dezactivată.
 z.config({ jitless: true });
 
-export const CURRENT_VERSION = 1;
+export const CURRENT_VERSION = 2;
 
 /** Limite anti-abuz pentru fișierele importate (nu limite de produs). */
 export const MAX_ENTITIES_PER_TABLE = 10_000;
@@ -279,6 +279,87 @@ export const ManualLineSchema = z.strictObject({
   note: z.string().max(1000).optional(),
 });
 
+export const CUSTOM_PART_KINDS = [
+  'horizontal',
+  'vertical',
+  'back',
+  'door_left',
+  'door_right',
+  'door_double',
+  'door_sliding',
+  'door_glass',
+  'drawer',
+  'rod',
+  'leg',
+  'handle',
+] as const;
+export type CustomPartKind = (typeof CUSTOM_PART_KINDS)[number];
+
+export const CUSTOM_PART_ROLES = ['body', 'front', 'top', 'back', 'hardware'] as const;
+export type CustomPartRole = (typeof CUSTOM_PART_ROLES)[number];
+
+export const GRAIN_DIRECTIONS = ['length', 'width', 'none'] as const;
+export type GrainDirection = (typeof GRAIN_DIRECTIONS)[number];
+
+export const EDGE_BAND_THICKNESSES = ['none', '0.4', '2'] as const;
+export type EdgeBandThickness = (typeof EDGE_BAND_THICKNESSES)[number];
+
+export const CustomPartEdgesSchema = z.strictObject({
+  front: z.enum(EDGE_BAND_THICKNESSES),
+  back: z.enum(EDGE_BAND_THICKNESSES),
+  left: z.enum(EDGE_BAND_THICKNESSES),
+  right: z.enum(EDGE_BAND_THICKNESSES),
+});
+export type CustomPartEdges = z.infer<typeof CustomPartEdgesSchema>;
+
+export const CustomAssemblyPartSchema = z.strictObject({
+  id: IdSchema,
+  name: NameSchema,
+  kind: z.enum(CUSTOM_PART_KINDS),
+  role: z.enum(CUSTOM_PART_ROLES),
+  x: MmSchema,
+  y: MmSchema,
+  z: MmSchema,
+  widthMm: PosMmSchema,
+  heightMm: PosMmSchema,
+  depthMm: PosMmSchema,
+  thicknessMm: PosMmSchema,
+  rotationDeg: z.union([z.literal(0), z.literal(90)]),
+  materialId: z.string().min(1).max(100).optional(),
+  grain: z.enum(GRAIN_DIRECTIONS),
+  edges: CustomPartEdgesSchema,
+  backMount: z.enum(['applied', 'grooved']).optional(),
+  handleStyle: z.enum(['bar', 'gola', 'push']).optional(),
+  glassMaterialId: z.string().min(1).max(100).optional(),
+  frontGapMm: z.number().int().min(0).max(20).optional(),
+  locked: z.boolean().optional(),
+});
+export type CustomAssemblyPart = z.infer<typeof CustomAssemblyPartSchema>;
+
+export const CustomAssemblyDefaultsSchema = z.strictObject({
+  bodyMaterialId: z.string().min(1).max(100),
+  frontMaterialId: z.string().min(1).max(100),
+  topMaterialId: z.string().min(1).max(100),
+  backMaterialId: z.string().min(1).max(100),
+  hardwareMaterialId: z.string().min(1).max(100),
+  defaultThicknessMm: PosMmSchema,
+  frontGapMm: z.number().int().min(0).max(20),
+});
+export type CustomAssemblyDefaults = z.infer<typeof CustomAssemblyDefaultsSchema>;
+
+export const CustomAssemblySchema = z.strictObject({
+  version: z.literal(1),
+  templateId: z.string().max(80).optional(),
+  size: z.strictObject({
+    widthMm: PosMmSchema,
+    depthMm: PosMmSchema,
+    heightMm: PosMmSchema,
+  }),
+  defaults: CustomAssemblyDefaultsSchema,
+  parts: z.array(CustomAssemblyPartSchema).max(500),
+});
+export type CustomAssembly = z.infer<typeof CustomAssemblySchema>;
+
 export const ProjectDocumentSchema = z.strictObject({
   schemaVersion: z.literal(CURRENT_VERSION),
   id: IdSchema,
@@ -361,6 +442,7 @@ export const ProjectDocumentSchema = z.strictObject({
       colorHex: HexSchema.optional(),
       wallId: IdSchema.optional(),
       note: z.string().max(1000).optional(),
+      customAssembly: CustomAssemblySchema.optional(),
     }),
   ),
   finishAssignments: table(

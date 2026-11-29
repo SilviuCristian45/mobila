@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { BoxDesc, FinishTarget, Pt, SceneDescription, SurfaceLook } from '@/domain';
 import { buildMesh, buildParts, resolveRecipe, type SlotLooks } from '@/catalog';
 import { uvTransform } from '@/materials';
+import { buildMergedAssemblyGeometry } from './assemblyGeometry';
 
 export const WALL_COLOR = '#e7e5e4';
 export const EDGE_COLOR = '#78716c';
@@ -39,8 +40,8 @@ export interface ObjectMeshData {
   size: [number, number, number];
   /** Rețeta lipsă/necunoscută: obiectul e o cutie de înlocuire. */
   placeholder: boolean;
-  /** Materialele grupelor geometriei (rugozitate, metalicitate), în ordinea grupelor. */
-  materials: Array<{ roughness: number; metalness: number }>;
+  /** Materialele grupelor geometriei (rugozitate, metalicitate și opțional aspect PBR cu textură pentru ansambluri custom). */
+  materials: Array<{ roughness: number; metalness: number; surfaceLook?: SurfaceLook }>;
 }
 /** Cutie în spațiu 3D (metri, Y sus). */
 export interface SceneBounds {
@@ -101,9 +102,25 @@ export function slotLooksOf(b: BoxDesc, looks: Record<string, SurfaceLook>): Slo
 }
 
 export const objectGeometryKey = (b: BoxDesc, looks: Record<string, SurfaceLook> = {}): string =>
-  JSON.stringify([b.recipe, b.size, b.params, b.colorHex, slotLooksOf(b, looks)]);
+  JSON.stringify([
+    b.recipe,
+    b.size,
+    b.params,
+    b.colorHex,
+    slotLooksOf(b, looks),
+    b.customAssembly ?? null,
+  ]);
 
 function objectGeometry(b: BoxDesc, looks: Record<string, SurfaceLook>): THREE.BufferGeometry {
+  if (b.customAssembly && b.customAssembly.parts.length > 0) {
+    const built = buildMergedAssemblyGeometry(b.customAssembly);
+    built.geometry.userData.materials = built.looks.map((look) => ({
+      roughness: look.roughness,
+      metalness: look.metalness,
+      surfaceLook: look,
+    }));
+    return built.geometry;
+  }
   const { parts } = buildParts(b.recipe, b.size, b.params);
   const mesh = buildMesh(parts, b.colorHex, slotLooksOf(b, looks));
   const g = new THREE.BufferGeometry();

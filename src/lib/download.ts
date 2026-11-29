@@ -55,6 +55,10 @@ export const budgetXlsxFileName = (projectName: string): string =>
 export const cutListFileName = (pieceName: string): string =>
   `${safeFileStem(pieceName, 'mobila')}-debitare.csv`;
 
+/** Export XLSX (Excel) al fișei de debitare pentru mobilă la comandă. */
+export const cutListXlsxFileName = (pieceName: string): string =>
+  `${safeFileStem(pieceName, 'mobila')}-debitare.xlsx`;
+
 /** Export 3D (GLB pentru Blender/3D, OBJ pentru CAD, STL pentru printare 3D/CNC). */
 export const export3dFileName = (name: string, format: 'glb' | 'obj' | 'stl'): string =>
   `${safeFileStem(name, 'proiect')}-3d.${format}`;

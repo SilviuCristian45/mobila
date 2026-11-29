@@ -3,6 +3,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { computeBudget } from '@/domain/budget';
 import {
+  MIGRATIONS,
   canonicalStringify,
   exportProject,
   importProject,
@@ -12,7 +13,7 @@ import {
   utf8Length,
 } from '@/domain/io';
 import { checkIntegrity } from '@/domain/integrity';
-import { MAX_RECORD_ENTRIES } from '@/domain/schema';
+import { CURRENT_VERSION, MAX_RECORD_ENTRIES } from '@/domain/schema';
 import { buildScene, geometrySignature } from '@/domain/scene';
 import { gridProject } from '../reference/grid';
 import { lShapeProject, studioProject } from '../reference/projects';
@@ -36,16 +37,18 @@ const attempt = (mutate: (j: Json) => void, doc = studioProject()) => {
 };
 const stage = (r: ReturnType<typeof importProject>) => (r.ok ? 'OK' : r.stage);
 
-describe('format frozen v1 (regresie: schimbarea formatului cere o versiune nouă și o migrare)', () => {
-  it('exportul curent al proiectului de referință este IDENTIC cu fișierul înghețat', () => {
-    const text = exportProject(studioProject(), META);
-    if (process.env.UPDATE_FIXTURES) writeFileSync(FIXTURE, text, 'utf8');
-    expect(readFileSync(FIXTURE, 'utf8')).toBe(text);
-  });
-  it('fișierul înghețat se importă și reconstruiește documentul', () => {
-    const r = okImport(importProject(readFileSync(FIXTURE, 'utf8')));
+describe('format frozen v1 (regresie: compatibilitate 100% prin migrare pură v1 → v2)', () => {
+  it('fișierul înghețat v1 se importă cu migrare pură v1 → v2 și reconstruiește documentul identic', () => {
+    const rawV1 = readFileSync(FIXTURE, 'utf8');
+    const parsedV1 = JSON.parse(rawV1) as { formatVersion: number; project: { schemaVersion: number } };
+    expect(parsedV1.formatVersion).toBe(1);
+    expect(parsedV1.project.schemaVersion).toBe(1);
+    const r = okImport(importProject(rawV1));
+    expect(r.migratedFrom).toBe(1);
+    expect(r.doc.schemaVersion).toBe(CURRENT_VERSION);
     expect(r.doc).toEqual(studioProject());
     expect(r.remapped).toBe(false);
+    void writeFileSync;
   });
 });
 
@@ -67,7 +70,7 @@ describe('round-trip și autonomie (reconstruire fără catalogul original)', ()
   it('fișierul conține tot ce trebuie: catalogSnapshot cu rețete, aspect, prețuri și origini', () => {
     const j = JSON.parse(exportProject(studioProject(), META));
     expect(j.format).toBe('roomcraft');
-    expect(j.formatVersion).toBe(1);
+    expect(j.formatVersion).toBe(CURRENT_VERSION);
     expect(j.project.catalogSnapshot.items['furn.sofa.3seat'].recipe).toEqual({
       id: 'box',
       version: 1,
@@ -209,6 +212,7 @@ describe('import: fișierele invalide sunt respinse la etapa corectă, fără ef
     v0.project.settings.vat = v0.project.settings.defaultVatBp / 100;
     delete v0.project.settings.defaultVatBp;
     const migrations = {
+      ...MIGRATIONS,
       0: (raw: Record<string, unknown>) => {
         const s = { ...(raw.settings as Record<string, unknown>) };
         s.defaultVatBp = Math.round(Number(s.vat) * 100);

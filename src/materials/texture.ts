@@ -183,17 +183,28 @@ export function generateTexture(t: ResolvedTexture, baseHex: string, px = TEXTUR
         const which = Math.floor(xs / Lp); // scândura 0 sau 1 din rând (periodic)
         const xl = xs - which * Lp; // poziția în lungimea scândurii
         const board = h3(row, which, seed + 1);
-        let tile = mul(base, 1 + (board - 0.5) * 2 * tone * 0.2);
-        // fibre: anizotrop — variație lentă pe lungime, rapidă pe lățime, cu fază proprie scândurii
         const ph = board * 50;
-        const grain =
-          vnoise((xl / Lp) * 3 + ph, (ly / bw) * 14 + row * 3, 1000, 1000, seed + 2) - 0.5;
-        const fine =
-          vnoise((xl / Lp) * 6 + ph, (ly / bw) * 60 + row * 9, 1000, 1000, seed + 4) - 0.5;
-        tile = mul(tile, 1 + grain * 0.16 * (0.6 + tone) + fine * 0.05);
+        const xNorm = xl / Lp;
+        const yNorm = ly / bw;
+        const grain = vnoise(xNorm * 3 + ph, yNorm * 14 + row * 3, 1000, 1000, seed + 2) - 0.5;
+        const fine = vnoise(xNorm * 6 + ph, yNorm * 60 + row * 9, 1000, 1000, seed + 4) - 0.5;
+        const k =
+          (1 + (board - 0.5) * 2 * tone * 0.2) *
+          (1 + grain * 0.16 * (0.6 + tone) + fine * 0.05);
         const seam = Math.max(1.0 * mmY, 0.9);
         const endSeam = xl < 1.2 * mmX || ly < seam || ly > bw - seam;
-        c = endSeam ? mix(tile, accent, 0.65) : tile;
+        const o = (y * px + x) * 4;
+        const tr = base[0] * k;
+        const tg = base[1] * k;
+        const tb = base[2] * k;
+        const fr = endSeam ? tr + (accent[0] - tr) * 0.65 : tr;
+        const fg = endSeam ? tg + (accent[1] - tg) * 0.65 : tg;
+        const fb = endSeam ? tb + (accent[2] - tb) * 0.65 : tb;
+        data[o] = fr < 0 ? 0 : fr > 255 ? 255 : Math.round(fr);
+        data[o + 1] = fg < 0 ? 0 : fg > 255 ? 255 : Math.round(fg);
+        data[o + 2] = fb < 0 ? 0 : fb > 255 ? 255 : Math.round(fb);
+        data[o + 3] = 255;
+        continue;
       } else if (t.pattern === 'speckle') {
         const n = fbm(u, v, 4, seed);
         const fine = h3(x, y, seed + 17);

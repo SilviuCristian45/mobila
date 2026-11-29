@@ -2,12 +2,23 @@
 
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import { useEffect, useMemo, useRef, type ComponentRef } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import * as THREE from 'three';
-import { buildMesh, buildParts, type Params, type SlotLooks } from '@/catalog';
+import type { CustomAssembly } from '@/domain';
+import {
+  assemblyToParts,
+  buildMesh,
+  buildParts,
+  type AssemblyRenderPart,
+  type Params,
+  type SlotLooks,
+} from '@/catalog';
 import { useResolvedTheme, type ResolvedTheme } from '@/lib/theme';
+import { createAssemblyPartGeometry, resolveAssemblyMaterialLook } from './assemblyGeometry';
+import { MaterialCache } from './materialCache';
 
-export type IsolatedViewPreset = 'perspective' | 'front' | 'side' | 'top';
+export type IsolatedViewPreset = 'perspective' | 'front' | 'back' | 'left' | 'right' | 'top';
+export type IsolatedDisplayMode = 'solid' | 'wireframe' | 'xray';
 
 export interface IsolatedCanvasProps {
   recipe: { id: string; version: number };
@@ -19,27 +30,211 @@ export interface IsolatedCanvasProps {
   hideFronts: boolean;
   viewPreset: IsolatedViewPreset;
   viewNonce: number;
+  /** Ansamblul placă-cu-placă pentru modul Puzzle interactiv. */
+  assembly?: CustomAssembly;
+  /** ID-ul plăcii selectate în 3D / Outliner. */
+  selectedPartId?: string | null;
+  onSelectPart?: (partId: string | null) => void;
+  hoveredPartId?: string | null;
+  onHoverPart?: (partId: string | null) => void;
+  /** 0..100 — slider „Vedere explodată (Puzzle)”. */
+  explodePct?: number;
+  /** Mod afișare: solid, wireframe sau X-Ray. */
+  displayMode?: IsolatedDisplayMode;
+  /** Afișare linii de cote 3D în jurul piesei. */
+  showDimensions?: boolean;
+  /** Plăci cu coliziune detectată (conturate cu roșu). */
+  collidingPartIds?: readonly string[];
 }
 
-function PieceScene({
+/** O primitivă interactivă dintr-un `CustomAssembly`, cu material PBR, selecție, hover și contur coliziune. */
+function AssemblyBoardMesh({
+  part,
+  materialCache,
+  selected,
+  hovered,
+  colliding,
+  displayMode,
+  theme,
+  onSelectPart,
+  onHoverPart,
+}: {
+  part: AssemblyRenderPart;
+  materialCache: MaterialCache;
+  selected: boolean;
+  hovered: boolean;
+  colliding: boolean;
+  displayMode: IsolatedDisplayMode;
+  theme: ResolvedTheme;
+  onSelectPart?: (partId: string | null) => void;
+  onHoverPart?: (partId: string | null) => void;
+}) {
+  const { geometry, edges } = useMemo(() => {
+    const g = createAssemblyPartGeometry(part);
+    const e = new THREE.EdgesGeometry(g, 26);
+    return { geometry: g, edges: e };
+  }, [part]);
+
+  useEffect(
+    () => () => {
+      geometry.dispose();
+      edges.dispose();
+    },
+    [geometry, edges],
+  );
+
+  const look = useMemo(
+    () => resolveAssemblyMaterialLook(part.materialId, part.grain),
+    [part.materialId, part.grain],
+  );
+
+  const material = useMemo(() => {
+    const base = materialCache.surface(look, look.baseColorHex, look.roughness);
+    if (displayMode === 'solid' && !selected && !hovered && !colliding) return base;
+    const cloned = base.clone();
+    if (displayMode === 'wireframe') {
+      cloned.wireframe = true;
+    } else if (displayMode === 'xray') {
+      cloned.transparent = true;
+      cloned.opacity = Math.min(cloned.opacity, 0.34);
+      cloned.depthWrite = false;
+    }
+    if (selected) {
+      cloned.emissive = new THREE.Color('#0f766e');
+      cloned.emissiveIntensity = 0.22;
+    } else if (colliding) {
+      cloned.emissive = new THREE.Color('#dc2626');
+      cloned.emissiveIntensity = 0.28;
+    } else if (hovered) {
+      cloned.emissive = new THREE.Color('#0d9488');
+      cloned.emissiveIntensity = 0.14;
+    }
+    return cloned;
+  }, [materialCache, look, displayMode, selected, hovered, colliding]);
+
+  useEffect(() => {
+    if (displayMode !== 'solid' || selected || hovered || colliding) {
+      return () => material.dispose();
+    }
+    return undefined;
+  }, [material, displayMode, selected, hovered, colliding]);
+
+  const edgeColor = colliding
+    ? '#dc2626'
+    : selected
+      ? '#0f766e'
+      : hovered
+        ? '#14b8a6'
+        : theme === 'dark'
+          ? '#57534e'
+          : '#78716c';
+  const edgeOpacity = colliding || selected ? 0.95 : hovered ? 0.78 : 0.32;
+
+  return (
+    <group position={[part.center[0], part.center[1], part.center[2]]}>
+      <mesh
+        geometry={geometry}
+        material={material}
+        userData={{ partId: part.partId }}
+        onClick={(e) => {
+          if (e.delta > 4) return;
+          e.stopPropagation();
+          onSelectPart?.(part.partId);
+        }}
+        onPointerOver={(e) => {
+          e.stopPropagation();
+          onHoverPart?.(part.partId);
+          if (typeof document !== 'undefined') document.body.style.cursor = 'pointer';
+        }}
+        onPointerOut={(e) => {
+          e.stopPropagation();
+          onHoverPart?.(null);
+          if (typeof document !== 'undefined') document.body.style.cursor = 'auto';
+        }}
+      />
+      <lineSegments geometry={edges}>
+        <lineBasicMaterial
+          color={edgeColor}
+          transparent
+          opacity={edgeOpacity}
+          depthTest={!(selected || colliding)}
+        />
+      </lineSegments>
+    </group>
+  );
+}
+
+/** Linii de cote 3D (X lățime, Y înălțime, Z adâncime) în jurul gabaritului piesei. */
+function DimensionLines3D({
+  dims,
+  theme,
+}: {
+  dims: readonly [number, number, number];
+  theme: ResolvedTheme;
+}) {
+  const [w, h, d] = dims;
+  const geometry = useMemo(() => {
+    const pad = Math.max(0.08, Math.min(0.22, Math.max(w, h, d) * 0.08));
+    const tick = 0.035;
+    const pts: number[] = [];
+    const seg = (a: [number, number, number], b: [number, number, number]) =>
+      pts.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+
+    // Lățime (X) în față jos
+    const zW = d / 2 + pad;
+    seg([-w / 2, 0.004, zW], [w / 2, 0.004, zW]);
+    seg([-w / 2, 0.004, zW - tick], [-w / 2, 0.004, zW + tick]);
+    seg([w / 2, 0.004, zW - tick], [w / 2, 0.004, zW + tick]);
+
+    // Înălțime (Y) în dreapta față
+    const xH = w / 2 + pad;
+    seg([xH, 0, d / 2], [xH, h, d / 2]);
+    seg([xH - tick, 0, d / 2], [xH + tick, 0, d / 2]);
+    seg([xH - tick, h, d / 2], [xH + tick, h, d / 2]);
+
+    // Adâncime (Z) în stânga jos
+    const xD = -w / 2 - pad;
+    seg([xD, 0.004, -d / 2], [xD, 0.004, d / 2]);
+    seg([xD - tick, 0.004, -d / 2], [xD + tick, 0.004, -d / 2]);
+    seg([xD - tick, 0.004, d / 2], [xD + tick, 0.004, d / 2]);
+
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    return g;
+  }, [w, h, d]);
+
+  useEffect(() => () => geometry.dispose(), [geometry]);
+
+  return (
+    <lineSegments geometry={geometry}>
+      <lineBasicMaterial
+        color={theme === 'dark' ? '#14b8a6' : '#0f766e'}
+        transparent
+        opacity={0.75}
+      />
+    </lineSegments>
+  );
+}
+
+function LegacyPieceMesh({
   recipe,
-  sizeMm,
+  dims,
   params,
   colorHex,
   slotLooks,
   hideFronts,
-  viewPreset,
-  viewNonce,
+  displayMode,
   theme,
-}: IsolatedCanvasProps & { theme: ResolvedTheme }) {
-  const { camera, invalidate } = useThree();
-  const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
-
-  const dims = useMemo<[number, number, number]>(
-    () => [sizeMm.widthMm / 1000, sizeMm.heightMm / 1000, sizeMm.depthMm / 1000],
-    [sizeMm.widthMm, sizeMm.heightMm, sizeMm.depthMm],
-  );
-
+}: {
+  recipe: { id: string; version: number };
+  dims: [number, number, number];
+  params: Params;
+  colorHex: string;
+  slotLooks: SlotLooks;
+  hideFronts: boolean;
+  displayMode: IsolatedDisplayMode;
+  theme: ResolvedTheme;
+}) {
   const { geometry, materials, edges } = useMemo(() => {
     const effectiveParams: Params = hideFronts ? { ...params, _hideFronts: true } : params;
     const { parts } = buildParts(recipe, dims, effectiveParams);
@@ -57,34 +252,101 @@ function PieceScene({
           vertexColors: true,
           roughness: grp.roughness,
           metalness: grp.metalness,
+          wireframe: displayMode === 'wireframe',
+          transparent: displayMode === 'xray',
+          opacity: displayMode === 'xray' ? 0.35 : 1,
+          depthWrite: displayMode !== 'xray',
         }),
     );
     const edgeGeo = new THREE.EdgesGeometry(g, 28);
     return { geometry: g, materials: mats, edges: edgeGeo };
-  }, [recipe, dims, params, colorHex, slotLooks, hideFronts]);
+  }, [recipe, dims, params, colorHex, slotLooks, hideFronts, displayMode]);
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       geometry.dispose();
       edges.dispose();
       for (const m of materials) m.dispose();
-    };
-  }, [geometry, edges, materials]);
+    },
+    [geometry, edges, materials],
+  );
+
+  return (
+    <group>
+      <mesh geometry={geometry} material={materials} />
+      <lineSegments geometry={edges}>
+        <lineBasicMaterial
+          color={theme === 'dark' ? '#57534e' : '#78716c'}
+          transparent
+          opacity={0.38}
+        />
+      </lineSegments>
+    </group>
+  );
+}
+
+function PieceScene(props: IsolatedCanvasProps & { theme: ResolvedTheme }) {
+  const {
+    recipe,
+    sizeMm,
+    params,
+    colorHex,
+    slotLooks,
+    hideFronts,
+    viewPreset,
+    viewNonce,
+    assembly,
+    selectedPartId = null,
+    onSelectPart,
+    hoveredPartId = null,
+    onHoverPart,
+    explodePct = 0,
+    displayMode = 'solid',
+    showDimensions = true,
+    collidingPartIds = [],
+    theme,
+  } = props;
+
+  const { camera, invalidate } = useThree();
+  const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
+  const [materialCache] = useState(() => new MaterialCache());
+  useEffect(() => () => materialCache.clear(), [materialCache]);
+
+  const effectiveSize = assembly ? assembly.size : sizeMm;
+  const dims = useMemo<[number, number, number]>(
+    () => [
+      effectiveSize.widthMm / 1000,
+      effectiveSize.heightMm / 1000,
+      effectiveSize.depthMm / 1000,
+    ],
+    [effectiveSize.widthMm, effectiveSize.heightMm, effectiveSize.depthMm],
+  );
+
+  const renderParts = useMemo(
+    () => (assembly ? assemblyToParts(assembly, { hideFronts, explodePct }) : null),
+    [assembly, hideFronts, explodePct],
+  );
+
+  const collidingSet = useMemo(() => new Set(collidingPartIds), [collidingPartIds]);
 
   useEffect(() => {
     invalidate();
-  }, [geometry, theme, invalidate]);
+  }, [renderParts, selectedPartId, hoveredPartId, displayMode, showDimensions, theme, invalidate]);
 
-  // poziționare cameră la schimbarea presetului de vedere sau reset
+  // Poziționare cameră la schimbarea presetului de vedere sau reset (6 vederi rapide)
   useEffect(() => {
     const [w, h, d] = dims;
-    const radius = Math.max(0.6, Math.hypot(w, h, d) / 2);
+    const radius = Math.max(0.55, Math.hypot(w, h, d) / 2);
     const dist = radius * 2.55;
     const cy = h / 2;
     const cam = camera as THREE.PerspectiveCamera;
     if (viewPreset === 'front') {
       cam.position.set(0, cy, dist);
-    } else if (viewPreset === 'side') {
+    } else if (viewPreset === 'back') {
+      cam.position.set(0, cy, -dist);
+    } else if (viewPreset === 'left') {
+      cam.position.set(-dist, cy, 0);
+    } else if (viewPreset === 'right') {
       cam.position.set(dist, cy, 0);
     } else if (viewPreset === 'top') {
       cam.position.set(0, cy + dist, dist * 0.01);
@@ -100,14 +362,14 @@ function PieceScene({
     invalidate();
   }, [viewPreset, viewNonce, dims, camera, invalidate]);
 
-  const floorSize = Math.max(4, Math.max(dims[0], dims[2]) * 2.5);
+  const floorSize = Math.max(4, Math.max(dims[0], dims[2]) * 2.6);
 
   return (
     <>
       <color attach="background" args={[theme === 'dark' ? '#171614' : '#f4f3ef']} />
-      <hemisphereLight args={['#ffffff', theme === 'dark' ? '#3a3734' : '#c9c4bc', 1.1]} />
-      <directionalLight position={[4, 7, 5]} intensity={1.5} />
-      <directionalLight position={[-4, 4, -3]} intensity={0.6} />
+      <hemisphereLight args={['#ffffff', theme === 'dark' ? '#3a3734' : '#c9c4bc', 1.15]} />
+      <directionalLight position={[4, 7, 5]} intensity={1.55} />
+      <directionalLight position={[-4, 4, -3]} intensity={0.65} />
 
       {/* Placă de studio subtilă cu grilă */}
       <mesh position={[0, -0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
@@ -123,24 +385,45 @@ function PieceScene({
         ]}
       />
 
-      <group>
-        <mesh geometry={geometry} material={materials} />
-        <lineSegments geometry={edges}>
-          <lineBasicMaterial
-            color={theme === 'dark' ? '#57534e' : '#78716c'}
-            transparent
-            opacity={0.38}
-          />
-        </lineSegments>
-      </group>
+      {renderParts ? (
+        <group>
+          {renderParts.map((part, idx) => (
+            <AssemblyBoardMesh
+              key={`${part.partId}-${idx}`}
+              part={part}
+              materialCache={materialCache}
+              selected={selectedPartId === part.partId}
+              hovered={hoveredPartId === part.partId}
+              colliding={collidingSet.has(part.partId)}
+              displayMode={displayMode}
+              theme={theme}
+              onSelectPart={onSelectPart}
+              onHoverPart={onHoverPart}
+            />
+          ))}
+        </group>
+      ) : (
+        <LegacyPieceMesh
+          recipe={recipe}
+          dims={dims}
+          params={params}
+          colorHex={colorHex}
+          slotLooks={slotLooks}
+          hideFronts={hideFronts}
+          displayMode={displayMode}
+          theme={theme}
+        />
+      )}
+
+      {showDimensions ? <DimensionLines3D dims={dims} theme={theme} /> : null}
 
       <OrbitControls
         ref={controls}
         makeDefault
         enableDamping={false}
         maxPolarAngle={Math.PI / 2 - 0.02}
-        minDistance={0.4}
-        maxDistance={12}
+        minDistance={0.35}
+        maxDistance={16}
       />
     </>
   );
@@ -154,6 +437,7 @@ export default function IsolatedObjectCanvas(props: IsolatedCanvasProps) {
       dpr={[1, 1.5]}
       camera={{ position: [2.2, 1.8, 2.8], fov: 42 }}
       gl={{ antialias: true, preserveDrawingBuffer: true }}
+      onPointerMissed={() => props.onSelectPart?.(null)}
     >
       <PieceScene {...props} theme={theme} />
     </Canvas>

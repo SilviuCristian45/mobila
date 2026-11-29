@@ -107,7 +107,7 @@ describe('Editor — rută și stări de deschidere', () => {
     const e = uiEnv();
     const id = await seedStudio(e);
     const row = await e.tab.db.documents.get(id);
-    await e.tab.db.documents.update(id, { data: { ...(row!.data as object), schemaVersion: 2 } });
+    await e.tab.db.documents.update(id, { data: { ...(row!.data as object), schemaVersion: 99 } });
     query = `p=${id}`;
     renderWithRuntime(<EditorShell />, e.runtimeFor(e.tab));
     expect(await screen.findByText('Proiect creat cu o versiune mai nouă')).toBeTruthy();

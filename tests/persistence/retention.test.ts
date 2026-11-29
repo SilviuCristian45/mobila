@@ -8,12 +8,14 @@ import {
   SNAPSHOTS_KEPT,
 } from '@/persistence/repository';
 import { RoomcraftDb } from '@/persistence/db';
+import { MIGRATIONS } from '@/domain/io';
 import { studioProject } from '../reference/projects';
 import { uniqueDbName } from '../helpers/env';
 
 const NOW = '2026-10-27T09:00:00.000Z';
 const at = (i: number) => `2026-10-27T10:${String(i).padStart(2, '0')}:00.000Z`;
 const migrations = {
+  ...MIGRATIONS,
   0: (raw: Record<string, unknown>) => {
     const s = { ...(raw.settings as Record<string, unknown>) };
     s.defaultVatBp = Math.round(Number(s.vat) * 100);

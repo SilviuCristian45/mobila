@@ -822,9 +822,9 @@ describe('import/export și compatibilitate', () => {
     expect(BUILTIN_MATERIALS.length).toBeGreaterThan(30);
   });
 
-  it('documentele existente (fără câmpurile noi) se validează neschimbat: nicio migrare, aceeași versiune de schemă', () => {
+  it('documentele existente (fără câmpurile noi) se validează neschimbat pe versiunea curentă de schemă', () => {
     const studio = studioProject();
-    expect(studio.schemaVersion).toBe(1);
+    expect(studio.schemaVersion).toBe(2);
     expect(ProjectDocumentSchema.safeParse(studio).success).toBe(true);
     const text = exportProject(studio, META);
     const back = importProject(text);

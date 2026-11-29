@@ -12,7 +12,7 @@ import {
   type RoomInterior,
 } from '../geometry';
 import type { Result } from '../result';
-import type { CatalogItem, PlacedObject, ProjectDocument } from '../schema';
+import type { CatalogItem, CustomAssembly, PlacedObject, ProjectDocument } from '../schema';
 
 export type ParamValue = PlacedObject['params'][string];
 export type ObjectParams = PlacedObject['params'];
@@ -253,6 +253,7 @@ export interface NewObjectOptions {
   size?: ObjectSize;
   params?: ObjectParams;
   colorHex?: string;
+  customAssembly?: CustomAssembly;
 }
 
 /**
@@ -293,6 +294,8 @@ export function addObject(
   };
   if (options.wallId && next.walls[options.wallId]) obj.wallId = options.wallId;
   if (options.colorHex) obj.colorHex = options.colorHex;
+  if (options.customAssembly)
+    obj.customAssembly = JSON.parse(JSON.stringify(options.customAssembly)) as CustomAssembly;
   next.objects[objectId] = obj;
   return { ok: true, value: { doc: next, objectId } };
 }
@@ -310,6 +313,8 @@ export interface ObjectPatch {
   elevationMm?: number;
   /** Peretele de care e lipit un obiect montat pe perete (la o mutare liberă legătura se șterge;  o șterge explicit). */
   wallId?: string | null;
+  /** Ansamblul placă-cu-placă pentru mobilă la comandă (`null` îl șterge). */
+  customAssembly?: CustomAssembly | null;
 }
 
 /** Modifică un obiect: validează dimensiunile și parametrii față de itemul din `catalogSnapshot`. */
@@ -379,6 +384,11 @@ export function updateObject(
     if (item.mounting === 'floor' && patch.elevationMm !== 0)
       return { ok: false, error: 'Obiectele de podea stau pe podea (elevație 0).' };
     next.elevationMm = patch.elevationMm;
+  }
+  if (patch.customAssembly !== undefined) {
+    if (patch.customAssembly === null) delete next.customAssembly;
+    else
+      next.customAssembly = JSON.parse(JSON.stringify(patch.customAssembly)) as CustomAssembly;
   }
   if (JSON.stringify(next) === JSON.stringify(obj)) return { ok: true, value: doc };
   return { ok: true, value: { ...doc, objects: { ...doc.objects, [objectId]: next } } };

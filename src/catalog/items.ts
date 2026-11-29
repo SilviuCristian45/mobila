@@ -1206,7 +1206,24 @@ export const BUILTIN_ITEMS: readonly CatalogItem[] = [
     tags: ['exterior', 'camion', 'tir', 'vehicul', 'hala'],
   }),
 
-  // ───────────── Mobilă la comandă (PAL / MDF la milimetru) ─────────────
+  // ───────────── Mobilă la comandă (Puzzle placă cu placă & șabloane convertibile, 50–6000 mm) ─────────────
+  item({
+    id: 'custom.assembly',
+    category: 'mobila-comanda',
+    kind: 'furniture',
+    name: 'Corp liber (Puzzle la comandă)',
+    size: [1200, 500, 1800],
+    limits: [
+      [50, 6000],
+      [50, 6000],
+      [50, 6000],
+    ],
+    recipe: 'custom-assembly',
+    params: {},
+    color: '#c8a87e',
+    price: 1200,
+    tags: ['mobila-comanda', 'puzzle', 'liber', 'pal', 'mdf', 'lemn'],
+  }),
   item({
     id: 'custom.wardrobe',
     category: 'mobila-comanda',
@@ -1214,9 +1231,9 @@ export const BUILTIN_ITEMS: readonly CatalogItem[] = [
     name: 'Dressing la comandă',
     size: [1800, 600, 2400],
     limits: [
-      [600, 4000],
-      [400, 800],
-      [1800, 2800],
+      [50, 6000],
+      [50, 6000],
+      [50, 6000],
     ],
     recipe: 'custom-wardrobe',
     params: {
@@ -1239,9 +1256,9 @@ export const BUILTIN_ITEMS: readonly CatalogItem[] = [
     name: 'Corp bucătărie la comandă',
     size: [800, 600, 900],
     limits: [
-      [300, 1600],
-      [300, 800],
-      [400, 2400],
+      [50, 6000],
+      [50, 6000],
+      [50, 6000],
     ],
     recipe: 'custom-kitchen',
     params: {
@@ -1264,9 +1281,9 @@ export const BUILTIN_ITEMS: readonly CatalogItem[] = [
     name: 'Bibliotecă / Perete media',
     size: [2400, 400, 2200],
     limits: [
-      [800, 4200],
-      [250, 600],
-      [800, 2800],
+      [50, 6000],
+      [50, 6000],
+      [50, 6000],
     ],
     recipe: 'custom-bookcase',
     params: {
@@ -1288,9 +1305,9 @@ export const BUILTIN_ITEMS: readonly CatalogItem[] = [
     name: 'Birou / Comodă la comandă',
     size: [1600, 700, 760],
     limits: [
-      [800, 3000],
-      [450, 1200],
-      [650, 1050],
+      [50, 6000],
+      [50, 6000],
+      [50, 6000],
     ],
     recipe: 'custom-desk',
     params: {
@@ -1303,5 +1320,62 @@ export const BUILTIN_ITEMS: readonly CatalogItem[] = [
     color: '#bda586',
     price: 1650,
     tags: ['mobila-comanda', 'birou', 'insula', 'comoda', 'pal'],
+  }),
+  item({
+    id: 'custom.tv-console',
+    category: 'mobila-comanda',
+    kind: 'furniture',
+    name: 'Comodă TV la comandă',
+    size: [1800, 420, 520],
+    limits: [
+      [50, 6000],
+      [50, 6000],
+      [50, 6000],
+    ],
+    recipe: 'custom-tv-console',
+    params: {
+      boardMm: oneOf(['18', '36'], '18'),
+    },
+    color: '#c8a87e',
+    price: 1850,
+    tags: ['mobila-comanda', 'comoda', 'tv', 'living'],
+  }),
+  item({
+    id: 'custom.corner-unit',
+    category: 'mobila-comanda',
+    kind: 'furniture',
+    name: 'Corp colț / în L la comandă',
+    size: [1100, 1100, 900],
+    limits: [
+      [50, 6000],
+      [50, 6000],
+      [50, 6000],
+    ],
+    recipe: 'custom-corner',
+    params: {
+      boardMm: oneOf(['18', '36'], '18'),
+    },
+    color: '#d4c8b8',
+    price: 2400,
+    tags: ['mobila-comanda', 'colt', 'l', 'bucatarie', 'corp'],
+  }),
+  item({
+    id: 'custom.island-rack',
+    category: 'mobila-comanda',
+    kind: 'furniture',
+    name: 'Etajeră / Insulă la comandă',
+    size: [1600, 850, 900],
+    limits: [
+      [50, 6000],
+      [50, 6000],
+      [50, 6000],
+    ],
+    recipe: 'custom-island',
+    params: {
+      boardMm: oneOf(['18', '36'], '18'),
+    },
+    color: '#c19a6b',
+    price: 3400,
+    tags: ['mobila-comanda', 'etajera', 'insula', 'bucatarie', 'living'],
   }),
 ];
