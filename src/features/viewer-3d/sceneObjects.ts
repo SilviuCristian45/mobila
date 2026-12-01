@@ -40,8 +40,13 @@ export interface ObjectMeshData {
   size: [number, number, number];
   /** Rețeta lipsă/necunoscută: obiectul e o cutie de înlocuire. */
   placeholder: boolean;
-  /** Materialele grupelor geometriei (rugozitate, metalicitate și opțional aspect PBR cu textură pentru ansambluri custom). */
-  materials: Array<{ roughness: number; metalness: number; surfaceLook?: SurfaceLook }>;
+  /** Materialele grupelor geometriei (rugozitate, metalicitate, opacitate și opțional aspect PBR cu textură pentru ansambluri custom). */
+  materials: Array<{
+    roughness: number;
+    metalness: number;
+    opacity?: number;
+    surfaceLook?: SurfaceLook;
+  }>;
 }
 /** Cutie în spațiu 3D (metri, Y sus). */
 export interface SceneBounds {
@@ -131,6 +136,7 @@ function objectGeometry(b: BoxDesc, looks: Record<string, SurfaceLook>): THREE.B
   g.userData.materials = mesh.groups.map((grp) => ({
     roughness: grp.roughness,
     metalness: grp.metalness,
+    opacity: grp.opacity,
   }));
   g.computeBoundingSphere();
   return g;

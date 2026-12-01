@@ -6,7 +6,18 @@ import type { ObjectFinishSlot } from '@/domain';
 // Fața obiectului privește spre +Z (la rotația 0 = spre +Y în planul 2D).
 
 export type V3 = readonly [number, number, number];
-export type PartShape = 'box' | 'cylinder' | 'sphere';
+export type PartShape = 'box' | 'cylinder' | 'sphere' | 'loft';
+/**
+ * Doar `loft` (acoperișuri, rampe, pante): trunchi de piramidă cu baza = tot dreptunghiul părții (la y minim) și fața de
+ * sus (la y maxim) un dreptunghi de `tx` × `tz` din dimensiunile bazei (0 = muchie/vârf). `ox`/`oz` ∈ [-1, 1] deplasează
+ * fața de sus spre marginea bazei (±1 = lipită de margine; 0 = centrată).
+ */
+export interface LoftSpec {
+  tx: number;
+  tz: number;
+  ox?: number;
+  oz?: number;
+}
 /** Rol de culoare: `body` = culoarea obiectului; celelalte sunt tonuri fixe sau derivate din ea. */
 export type ColorRole =
   | 'body'
@@ -15,6 +26,8 @@ export type ColorRole =
   | 'wood'
   | 'metal'
   | 'glass'
+  | 'tile'
+  | 'sheet'
   | 'ceramic'
   | 'dark'
   | 'foliage'
@@ -32,6 +45,8 @@ export interface Part {
   axis?: 'x' | 'y' | 'z';
   /** Doar cilindru: raportul rază capăt de sus / rază capăt de jos de-a lungul axei (implicit 1). */
   taper?: number;
+  /** Doar `loft`: forma fețelor. */
+  loft?: LoftSpec;
 }
 
 export type Params = Readonly<Record<string, number | string | boolean>>;
@@ -54,7 +69,7 @@ export function builder(w: number, h: number, d: number) {
     y1: number,
     z1: number,
     color: ColorRole,
-    extra: { axis?: 'x' | 'y' | 'z'; taper?: number } = {},
+    extra: { axis?: 'x' | 'y' | 'z'; taper?: number; loft?: LoftSpec } = {},
   ) => {
     const sx = x1 - x0,
       sy = y1 - y0,
@@ -89,6 +104,16 @@ export function builder(w: number, h: number, d: number) {
       color: ColorRole = 'body',
       extra: { axis?: 'x' | 'y' | 'z'; taper?: number } = {},
     ) => add('cylinder', x0, y0, z0, x1, y1, z1, color, extra),
+    loft: (
+      x0: number,
+      y0: number,
+      z0: number,
+      x1: number,
+      y1: number,
+      z1: number,
+      color: ColorRole,
+      loft: LoftSpec,
+    ) => add('loft', x0, y0, z0, x1, y1, z1, color, { loft }),
     sph: (
       x0: number,
       y0: number,
@@ -124,10 +149,10 @@ export function shade(hex: string, t: number): string {
   return toHex(rgb.map((v) => v + (target - v) * Math.abs(t)));
 }
 
-const FIXED: Record<Exclude<ColorRole, 'body' | 'accent' | 'light'>, string> = {
+const FIXED: Record<Exclude<ColorRole, 'body' | 'accent' | 'light' | 'tile' | 'sheet'>, string> = {
   wood: '#a67c52',
   metal: '#9aa0a6',
-  glass: '#b9d4e3',
+  glass: '#a8cfe3',
   ceramic: '#f3f3f1',
   dark: '#3b3b3f',
   foliage: '#4f8a4b',
@@ -137,7 +162,8 @@ const FIXED: Record<Exclude<ColorRole, 'body' | 'accent' | 'light'>, string> = {
 
 /** Culoarea unui rol, derivată din culoarea corpului `bodyHex` (#rrggbb). */
 export function roleColor(role: ColorRole, bodyHex: string): string {
-  if (role === 'body') return bodyHex;
+  if (role === 'body' || role === 'tile') return bodyHex;
+  if (role === 'sheet') return shade(bodyHex, -0.06);
   if (role === 'accent') return shade(bodyHex, -0.16);
   if (role === 'light') return shade(bodyHex, 0.25);
   return FIXED[role];
@@ -145,11 +171,12 @@ export function roleColor(role: ColorRole, bodyHex: string): string {
 
 // ───────────── finisaje pe zone ─────────────
 
-/** Aspectul unei zone finisate (din materialul aplicat): culoare, rugozitate, metalicitate. */
+/** Aspectul unei zone finisate (din materialul aplicat): culoare, rugozitate, metalicitate și opacitate opțională. */
 export interface SlotLook {
   hex: string;
   roughness: number;
   metalness: number;
+  opacity?: number;
 }
 export type SlotLooks = Partial<Record<ObjectFinishSlot, SlotLook>>;
 
@@ -158,6 +185,8 @@ export function slotOfRole(role: ColorRole): ObjectFinishSlot | null {
   switch (role) {
     case 'body':
     case 'light':
+    case 'tile':
+    case 'sheet':
       return 'body';
     case 'accent':
       return 'front';
@@ -179,16 +208,22 @@ export function slotsOfParts(parts: readonly Part[]): ObjectFinishSlot[] {
   return order.filter((s) => used.has(s));
 }
 
-const DEFAULT_MATERIAL: Partial<Record<ColorRole, { roughness: number; metalness: number }>> = {
-  metal: { roughness: 0.35, metalness: 0.8 },
+const DEFAULT_MATERIAL: Partial<
+  Record<ColorRole, { roughness: number; metalness: number; opacity?: number }>
+> = {
+  wood: { roughness: 0.68, metalness: 0 },
+  metal: { roughness: 0.32, metalness: 0.82 },
   ceramic: { roughness: 0.25, metalness: 0 },
-  glass: { roughness: 0.1, metalness: 0.1 },
+  glass: { roughness: 0.08, metalness: 0.12, opacity: 0.45 },
+  tile: { roughness: 0.72, metalness: 0.04 },
+  sheet: { roughness: 0.36, metalness: 0.65 },
+  dark: { roughness: 0.55, metalness: 0.15 },
   glow: { roughness: 0.6, metalness: 0 },
 };
 
 /**
- * Materialul unui rol: culoarea, rugozitatea și metalicitatea. O zonă finisată înlocuiește culoarea (și proprietățile)
- * rolurilor ei; `light` și `accent` rămân derivate din corp dacă zona lor nu are finisaj propriu.
+ * Materialul unui rol: culoarea, rugozitatea, metalicitatea și opacitatea. O zonă finisată înlocuiește culoarea (și proprietățile)
+ * rolurilor ei; `light`, `accent`, `tile` și `sheet` rămân derivate din corp dacă zona lor nu are finisaj propriu.
  */
 export function roleMaterial(role: ColorRole, bodyHex: string, slots: SlotLooks = {}): SlotLook {
   const bodyLook = slots.body;
@@ -198,6 +233,18 @@ export function roleMaterial(role: ColorRole, bodyHex: string, slots: SlotLooks 
   const own = slot ? slots[slot] : undefined;
   if (role === 'body') return { hex: body, ...bodyMat };
   if (role === 'light') return { hex: shade(body, 0.25), ...bodyMat };
+  if (role === 'tile')
+    return {
+      hex: body,
+      roughness: bodyLook?.roughness ?? DEFAULT_MATERIAL.tile!.roughness,
+      metalness: bodyLook?.metalness ?? DEFAULT_MATERIAL.tile!.metalness,
+    };
+  if (role === 'sheet')
+    return {
+      hex: shade(body, -0.06),
+      roughness: bodyLook?.roughness ?? DEFAULT_MATERIAL.sheet!.roughness,
+      metalness: bodyLook?.metalness ?? DEFAULT_MATERIAL.sheet!.metalness,
+    };
   if (own) return { hex: own.hex, roughness: own.roughness, metalness: own.metalness };
   if (role === 'accent') return { hex: shade(body, -0.16), ...bodyMat };
   return {

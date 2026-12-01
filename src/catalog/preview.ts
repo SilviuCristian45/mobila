@@ -7,6 +7,7 @@ export interface PreviewPolygon {
   /** `x1,y1 x2,y2 x3,y3` în spațiul viewBox-ului. */
   points: string;
   fill: string;
+  opacity?: number;
 }
 export interface Preview {
   viewBox: string;
@@ -57,9 +58,12 @@ export function buildPreview(
     pts: Array<readonly [number, number, number]>;
     depth: number;
     fill: string;
+    opacity: number;
   }> = [];
   for (const part of parts) {
-    const base = hexRgb(roleMaterial(part.color, bodyHex, slots).hex);
+    const mat = roleMaterial(part.color, bodyHex, slots);
+    const base = hexRgb(mat.hex);
+    const opacity = mat.opacity ?? 1;
     for (const t of partTriangles(part)) {
       const q = t.map((v) => project(v, c, s, cp, sp));
       // normala în spațiul ecranului: față vizibilă dacă privește spre observator
@@ -78,6 +82,7 @@ export function buildPreview(
         pts: q as unknown as Array<readonly [number, number, number]>,
         depth: (q[0]![2] + q[1]![2] + q[2]![2]) / 3,
         fill: toHex(lit),
+        opacity,
       });
     }
   }
@@ -104,6 +109,7 @@ export function buildPreview(
     polygons: tris.map((t) => ({
       points: t.pts.map((p) => `${f(p[0] * k + ox)},${f(-p[1] * k + oy)}`).join(' '),
       fill: t.fill,
+      ...(t.opacity < 1 ? { opacity: Math.min(0.75, Math.max(0.45, t.opacity + 0.15)) } : {}),
     })),
   };
 }

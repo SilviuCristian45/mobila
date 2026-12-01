@@ -153,7 +153,9 @@ export function snapPlacement(
   const snapped: SnapResult['snapped'] = [];
   const guides: Guide[] = [];
 
-  if (item.mounting === 'wall') {
+  const exterior = isExteriorItem(item);
+
+  if (item.mounting === 'wall' && !exterior) {
     const faces = interiorFaces(doc, geometry);
     let best: { f: InteriorFace; d: number } | null = null;
     for (const f of faces) {
@@ -363,7 +365,7 @@ export function validatePlacement(
       });
   }
 
-  if (item.mounting === 'wall') {
+  if (item.mounting === 'wall' && !exterior) {
     const f = frontOf(obj.rotationDeg);
     const ok = interiorFaces(doc, geometry).some((face) => {
       const dn = dot(sub(obj.position, face.a), face.n);
@@ -418,7 +420,8 @@ export function availableHandles(item: CatalogItem): ResizeHandle[] {
   const L = item.sizeLimits;
   const out: ResizeHandle[] = [];
   if (L.widthMm.min < L.widthMm.max) out.push('w+', 'w-');
-  if (item.mounting !== 'wall' && L.depthMm.min < L.depthMm.max) out.push('d+', 'd-');
+  if ((item.mounting !== 'wall' || isExteriorItem(item)) && L.depthMm.min < L.depthMm.max)
+    out.push('d+', 'd-');
   if (L.heightMm.min < L.heightMm.max) out.push('h');
   return out;
 }

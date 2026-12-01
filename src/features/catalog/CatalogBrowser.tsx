@@ -4,11 +4,18 @@ import { useId, useMemo, useState } from 'react';
 import type { CatalogItem } from '@/domain';
 import { BUILTIN_ITEMS, CATEGORIES, isExteriorCategory, searchCatalog } from '@/catalog';
 import { formatLength } from '@/lib/format';
-import { IconSearch, IconX } from '@/ui/icons';
+import { IconDoor, IconRoof, IconSearch, IconWindow, IconX } from '@/ui/icons';
 import { ItemPreview } from './ItemPreview';
 
+function CategoryIcon({ id }: { id: string }) {
+  if (id === 'exterior-usi') return <IconDoor size={12} />;
+  if (id === 'exterior-ferestre') return <IconWindow size={12} />;
+  if (id === 'exterior-acoperisuri') return <IconRoof size={12} />;
+  return null;
+}
+
 const chip = (active: boolean) =>
-  `shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-700 ${
+  `inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-700 ${
     active
       ? 'border-primary bg-primary text-white shadow-2xs'
       : 'border-stone-200 bg-surface-subtle text-stone-700 hover:border-stone-300 hover:bg-surface'
@@ -48,6 +55,35 @@ export function CatalogBrowser({
   const found = useMemo(
     () => searchCatalog(query, activeCategory, scopedItems),
     [query, activeCategory, scopedItems],
+  );
+  const groupedExterior = useMemo(() => {
+    if (!exteriorOnly || activeCategory !== null || query.trim() !== '') return null;
+    return visibleCategories
+      .map((c) => ({ category: c, items: found.filter((i) => i.category === c.id) }))
+      .filter((g) => g.items.length > 0);
+  }, [exteriorOnly, activeCategory, query, visibleCategories, found]);
+
+  const renderCard = (item: CatalogItem) => (
+    <li key={item.id}>
+      <button
+        type="button"
+        disabled={!editable}
+        onClick={() => onAdd(item)}
+        title={`Adaugă „${item.name.ro}” în proiect`}
+        className="group flex h-full w-full flex-col items-center gap-1 rounded-xl border border-stone-200 bg-surface-subtle p-2 text-center transition-all hover:border-teal-600 hover:bg-surface hover:shadow-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
+        data-testid={`catalog-item-${item.id}`}
+      >
+        <ItemPreview item={item} px={72} />
+        <span className="line-clamp-2 text-[11px] leading-tight font-medium text-stone-900">
+          {item.name.ro}
+        </span>
+        <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] tabular-nums text-stone-500">
+          {formatLength(item.defaultSize.widthMm, unit).replace(/ (mm|cm|m)$/, '')} ×{' '}
+          {formatLength(item.defaultSize.depthMm, unit).replace(/ (mm|cm|m)$/, '')} ×{' '}
+          {formatLength(item.defaultSize.heightMm, unit)}
+        </span>
+      </button>
+    </li>
   );
 
   return (
@@ -99,7 +135,9 @@ export function CatalogBrowser({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={exteriorOnly ? 'Caută gard, hală, copac…' : 'Caută canapea, dulap, WC…'}
+            placeholder={
+              exteriorOnly ? 'Caută ușă, geam, acoperiș, gard…' : 'Caută canapea, dulap, WC…'
+            }
             className="min-h-8 w-full rounded-lg border border-stone-200 bg-surface-subtle py-1 pr-2.5 pl-8 text-xs text-stone-900 placeholder:text-stone-400 focus-visible:border-teal-600 focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-700"
             data-testid="catalog-search"
           />
@@ -129,6 +167,7 @@ export function CatalogBrowser({
               onClick={() => setCategory(c.id)}
               data-testid={`catalog-category-${c.id}`}
             >
+              <CategoryIcon id={c.id} />
               {c.label}
             </button>
           ))}
@@ -159,30 +198,26 @@ export function CatalogBrowser({
         >
           Nu s-a găsit niciun obiect pentru „{query}”. Încearcă alt termen sau alege altă categorie.
         </p>
+      ) : groupedExterior ? (
+        <div className="space-y-3" data-testid="catalog-list">
+          {groupedExterior.map(({ category: cat, items: catItems }) => (
+            <div key={cat.id} className="space-y-1.5" data-testid={`catalog-group-${cat.id}`}>
+              <div className="flex items-center justify-between gap-2 border-b border-stone-200/80 pb-1">
+                <h3 className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-stone-700 uppercase">
+                  <CategoryIcon id={cat.id} />
+                  {cat.label}
+                </h3>
+                <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-stone-500">
+                  {catItems.length}
+                </span>
+              </div>
+              <ul className="grid grid-cols-2 gap-1.5">{catItems.map(renderCard)}</ul>
+            </div>
+          ))}
+        </div>
       ) : (
         <ul className="grid grid-cols-2 gap-1.5" data-testid="catalog-list">
-          {found.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                disabled={!editable}
-                onClick={() => onAdd(item)}
-                title={`Adaugă „${item.name.ro}” în cameră`}
-                className="group flex h-full w-full flex-col items-center gap-1 rounded-xl border border-stone-200 bg-surface-subtle p-2 text-center transition-all hover:border-teal-600 hover:bg-surface hover:shadow-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
-                data-testid={`catalog-item-${item.id}`}
-              >
-                <ItemPreview item={item} px={72} />
-                <span className="line-clamp-2 text-[11px] leading-tight font-medium text-stone-900">
-                  {item.name.ro}
-                </span>
-                <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] tabular-nums text-stone-500">
-                  {formatLength(item.defaultSize.widthMm, unit).replace(/ (mm|cm|m)$/, '')} ×{' '}
-                  {formatLength(item.defaultSize.depthMm, unit).replace(/ (mm|cm|m)$/, '')} ×{' '}
-                  {formatLength(item.defaultSize.heightMm, unit)}
-                </span>
-              </button>
-            </li>
-          ))}
+          {found.map(renderCard)}
         </ul>
       )}
     </section>

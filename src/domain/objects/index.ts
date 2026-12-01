@@ -381,14 +381,13 @@ export function updateObject(
   if (patch.elevationMm !== undefined) {
     if (!isInt(patch.elevationMm) || patch.elevationMm < 0)
       return { ok: false, error: 'Elevația trebuie să fie un număr întreg ≥ 0 (mm).' };
-    if (item.mounting === 'floor' && patch.elevationMm !== 0)
+    if (item.mounting === 'floor' && !isExteriorItem(item) && patch.elevationMm !== 0)
       return { ok: false, error: 'Obiectele de podea stau pe podea (elevație 0).' };
     next.elevationMm = patch.elevationMm;
   }
   if (patch.customAssembly !== undefined) {
     if (patch.customAssembly === null) delete next.customAssembly;
-    else
-      next.customAssembly = JSON.parse(JSON.stringify(patch.customAssembly)) as CustomAssembly;
+    else next.customAssembly = JSON.parse(JSON.stringify(patch.customAssembly)) as CustomAssembly;
   }
   if (JSON.stringify(next) === JSON.stringify(obj)) return { ok: true, value: doc };
   return { ok: true, value: { ...doc, objects: { ...doc.objects, [objectId]: next } } };

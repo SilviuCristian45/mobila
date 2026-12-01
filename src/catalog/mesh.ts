@@ -14,8 +14,14 @@ export interface Mesh {
   /** 9 numere per triunghi: culoare RGB 0–1 per vârf. */
   colors: Float32Array;
   triangles: number;
-  /** Grupe de vârfuri cu același material (rugozitate/metalicitate): un material Three per grup. */
-  groups: Array<{ start: number; count: number; roughness: number; metalness: number }>;
+  /** Grupe de vârfuri cu același material (rugozitate/metalicitate/opacitate): un material Three per grup. */
+  groups: Array<{
+    start: number;
+    count: number;
+    roughness: number;
+    metalness: number;
+    opacity: number;
+  }>;
 }
 
 type Tri = [V3, V3, V3];
@@ -124,12 +130,65 @@ function sphereTris(part: Part): Tri[] {
   return out;
 }
 
+/** Trunchi de piramidă (acoperiș, pantă): baza = cutia părții la y minim, fața de sus mai mică la y maxim. */
+function loftTris(part: Part): Tri[] {
+  const [cx, cy, cz] = part.center;
+  const [sx, sy, sz] = part.size;
+  const spec = part.loft ?? { tx: 0, tz: 1 };
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+  const clampS = (v: number) => Math.max(-1, Math.min(1, v));
+  const tw = sx * clamp01(spec.tx);
+  const td = sz * clamp01(spec.tz);
+  const tcx = cx + clampS(spec.ox ?? 0) * ((sx - tw) / 2);
+  const tcz = cz + clampS(spec.oz ?? 0) * ((sz - td) / 2);
+  const y0 = cy - sy / 2;
+  const y1 = cy + sy / 2;
+  const b: V3[] = [
+    [cx - sx / 2, y0, cz - sz / 2],
+    [cx + sx / 2, y0, cz - sz / 2],
+    [cx + sx / 2, y0, cz + sz / 2],
+    [cx - sx / 2, y0, cz + sz / 2],
+  ];
+  const t: V3[] = [
+    [tcx - tw / 2, y1, tcz - td / 2],
+    [tcx + tw / 2, y1, tcz - td / 2],
+    [tcx + tw / 2, y1, tcz + td / 2],
+    [tcx - tw / 2, y1, tcz + td / 2],
+  ];
+  const inside: V3 = [
+    (b.reduce((s, p) => s + p[0], 0) + t.reduce((s, p) => s + p[0], 0)) / 8,
+    cy,
+    (b.reduce((s, p) => s + p[2], 0) + t.reduce((s, p) => s + p[2], 0)) / 8,
+  ];
+  const area = (tri: Tri): number => {
+    const n = cross(sub(tri[1], tri[0]), sub(tri[2], tri[0]));
+    return Math.hypot(n[0], n[1], n[2]);
+  };
+  const out: Tri[] = [];
+  const push = (tri: Tri) => {
+    if (area(tri) > 1e-9) out.push(outward(tri, inside));
+  };
+  const quad = (a: V3, bb: V3, c: V3, d: V3) => {
+    push([a, bb, c]);
+    push([a, c, d]);
+  };
+  quad(b[0]!, b[1]!, b[2]!, b[3]!); // jos
+  quad(t[0]!, t[1]!, t[2]!, t[3]!); // sus (degenerat ⇒ omis)
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    quad(b[i]!, b[j]!, t[j]!, t[i]!);
+  }
+  return out;
+}
+
 export function partTriangles(part: Part): Tri[] {
   return part.shape === 'box'
     ? boxTris(part)
     : part.shape === 'cylinder'
       ? cylinderTris(part)
-      : sphereTris(part);
+      : part.shape === 'loft'
+        ? loftTris(part)
+        : sphereTris(part);
 }
 
 const rgb01 = (hex: string): [number, number, number] => [
@@ -146,14 +205,16 @@ export function buildMesh(parts: readonly Part[], bodyHex: string, slots: SlotLo
     key: string;
     r: number;
     m: number;
+    o: number;
   }> = [];
   for (const p of parts) {
     const mat = roleMaterial(p.color, bodyHex, slots);
     const color = rgb01(mat.hex);
     const r = Math.round(mat.roughness * 100) / 100;
     const m = Math.round(mat.metalness * 100) / 100;
-    const key = `${r}|${m}`;
-    for (const t of partTriangles(p)) tris.push({ t, color, key, r, m });
+    const o = Math.round((mat.opacity ?? 1) * 100) / 100;
+    const key = `${r}|${m}|${o}`;
+    for (const t of partTriangles(p)) tris.push({ t, color, key, r, m, o });
   }
   // triunghiurile aceluiași material, contigue (grupe); ordinea relativă rămâne cea a părților
   const order = [...new Set(tris.map((x) => x.key))].sort();
@@ -161,8 +222,8 @@ export function buildMesh(parts: readonly Part[], bodyHex: string, slots: SlotLo
   const groups: Mesh['groups'] = [];
   tris.forEach((x, i) => {
     const g = groups[groups.length - 1];
-    if (g && g.roughness === x.r && g.metalness === x.m) g.count += 3;
-    else groups.push({ start: i * 3, count: 3, roughness: x.r, metalness: x.m });
+    if (g && g.roughness === x.r && g.metalness === x.m && g.opacity === x.o) g.count += 3;
+    else groups.push({ start: i * 3, count: 3, roughness: x.r, metalness: x.m, opacity: x.o });
   });
   const positions = new Float32Array(tris.length * 9);
   const normals = new Float32Array(tris.length * 9);

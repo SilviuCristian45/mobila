@@ -194,11 +194,13 @@ export async function exportProject3D(
         const mats = o.materials.map((m) =>
           m.surfaceLook
             ? materials.surface(
-                !encodeTex && m.surfaceLook.texture ? { ...m.surfaceLook, texture: null } : m.surfaceLook,
+                !encodeTex && m.surfaceLook.texture
+                  ? { ...m.surfaceLook, texture: null }
+                  : m.surfaceLook,
                 m.surfaceLook.baseColorHex,
                 m.roughness,
               )
-            : materials.object(m.roughness, m.metalness),
+            : materials.object(m.roughness, m.metalness, m.opacity),
         );
         const mesh = new THREE.Mesh(o.geometry, mats);
         mesh.name = safeNodeName(label, o.id);
@@ -259,14 +261,18 @@ export async function exportPiece3D(
     built.groups.forEach((grp, i) => geometry.addGroup(grp.start, grp.count, i));
     geometry.computeBoundingSphere();
 
-    mats = built.groups.map(
-      (grp) =>
-        new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          roughness: grp.roughness,
-          metalness: grp.metalness,
-        }),
-    );
+    mats = built.groups.map((grp) => {
+      const translucent = grp.opacity < 1;
+      return new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: grp.roughness,
+        metalness: grp.metalness,
+        transparent: translucent,
+        opacity: grp.opacity,
+        depthWrite: !translucent,
+        side: translucent ? THREE.DoubleSide : THREE.FrontSide,
+      });
+    });
   }
 
   try {

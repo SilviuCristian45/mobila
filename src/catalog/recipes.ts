@@ -2,6 +2,7 @@
 // Fiecare rețetă acoperă EXACT cutia w × h × d (testat la min/implicit/max pentru fiecare item). Parametrii lipsă iau
 // valorile implicite ale rețetei, deci un document poate omite chei. Lungimile interne sunt în metri.
 import { builder, type Builder, type Params, type Part, type Size3 } from './parts';
+import { BUILD_RECIPES } from './recipes-build';
 
 export interface Recipe {
   id: string;
@@ -1420,7 +1421,15 @@ const customTvConsole: Recipe = {
     const colW = (w - 4 * t) / 3;
     b.box(t + colW, legH + t, 0.006, t + colW + t, topY, bodyD, 'body');
     b.box(w - t - colW - t, legH + t, 0.006, w - t - colW, topY, bodyD, 'body');
-    b.box(t + colW + t, legH + (topY - legH) * 0.5, 0.006, w - t - colW - t, legH + (topY - legH) * 0.5 + t, bodyD - 0.01, 'body');
+    b.box(
+      t + colW + t,
+      legH + (topY - legH) * 0.5,
+      0.006,
+      w - t - colW - t,
+      legH + (topY - legH) * 0.5 + t,
+      bodyD - 0.01,
+      'body',
+    );
     if (!hideFronts) {
       b.box(0.003, legH + 0.003, bodyD, t + colW - 0.003, topY - 0.003, d, 'accent');
       b.box(w - t - colW + 0.003, legH + 0.003, bodyD, w - 0.003, topY - 0.003, d, 'accent');
@@ -1480,7 +1489,15 @@ const customIsland: Recipe = {
     if (!hideFronts) {
       const drH = (topY - baseH) / 3;
       for (let i = 0; i < 3; i++) {
-        b.box(0.004, baseH + i * drH + 0.004, bodyD, w / 2 - 0.004, baseH + (i + 1) * drH - 0.004, bodyD + 0.018, 'accent');
+        b.box(
+          0.004,
+          baseH + i * drH + 0.004,
+          bodyD,
+          w / 2 - 0.004,
+          baseH + (i + 1) * drH - 0.004,
+          bodyD + 0.018,
+          'accent',
+        );
       }
     }
     return b.parts;
@@ -1980,6 +1997,7 @@ export const RECIPES: Readonly<Record<string, Recipe>> = Object.fromEntries(
     customTvConsole,
     customCorner,
     customIsland,
+    ...BUILD_RECIPES,
   ].map((r) => [r.id, r]),
 );
 

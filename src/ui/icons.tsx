@@ -394,3 +394,34 @@ export function IconChevronDown(p: IconProps) {
     </Svg>
   );
 }
+
+export function IconDoor(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M5 21h14" />
+      <path d="M7 21V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v17" />
+      <path d="M14 11v2" />
+    </Svg>
+  );
+}
+
+export function IconWindow(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="4" y="4" width="16" height="15" rx="1.5" />
+      <path d="M12 4v15" />
+      <path d="M4 11.5h16" />
+      <path d="M2.5 19h19" />
+    </Svg>
+  );
+}
+
+export function IconRoof(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M2.5 13 12 4.5 21.5 13" />
+      <path d="M5 11v8.5h14V11" />
+      <path d="M16 5.5V8" />
+    </Svg>
+  );
+}

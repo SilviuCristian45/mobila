@@ -2,7 +2,36 @@
 
 import { useMemo } from 'react';
 import type { CatalogItem, CustomAssembly } from '@/domain';
-import { assemblyToParts, buildParts, buildPreview, type Params, type SlotLooks } from '@/catalog';
+import {
+  assemblyToParts,
+  buildParts,
+  buildPreview,
+  type Params,
+  type Preview,
+  type SlotLooks,
+} from '@/catalog';
+
+const PREVIEW_CACHE = new Map<string, Preview>();
+const PREVIEW_CACHE_MAX = 300;
+
+function cachedPreview(
+  recipe: CatalogItem['recipe'],
+  widthMm: number,
+  heightMm: number,
+  depthMm: number,
+  p: Params,
+  colorHex: string,
+  slots?: SlotLooks,
+): Preview {
+  const key = JSON.stringify([recipe, widthMm, heightMm, depthMm, p, colorHex, slots ?? null]);
+  const hit = PREVIEW_CACHE.get(key);
+  if (hit) return hit;
+  const { parts } = buildParts(recipe, [widthMm / 1000, heightMm / 1000, depthMm / 1000], p);
+  const built = buildPreview(parts, colorHex, 100, slots);
+  if (PREVIEW_CACHE.size >= PREVIEW_CACHE_MAX) PREVIEW_CACHE.clear();
+  PREVIEW_CACHE.set(key, built);
+  return built;
+}
 
 /**
  * Miniatură izometrică (SVG) a unui obiect, generată din aceeași rețetă ca scena 3D. Nu folosește WebGL, deci o listă cu
@@ -34,12 +63,15 @@ export function ItemPreview({
     }
     const p: Params =
       params ?? Object.fromEntries(Object.entries(item.paramSpecs).map(([k, v]) => [k, v.default]));
-    const { parts } = buildParts(
+    return cachedPreview(
       item.recipe,
-      [s.widthMm / 1000, s.heightMm / 1000, s.depthMm / 1000],
+      s.widthMm,
+      s.heightMm,
+      s.depthMm,
       p,
+      colorHex ?? item.defaultColorHex ?? '#bbbbbb',
+      slots,
     );
-    return buildPreview(parts, colorHex ?? item.defaultColorHex ?? '#bbbbbb', 100, slots);
   }, [item, s.widthMm, s.heightMm, s.depthMm, params, colorHex, slots, customAssembly]);
   return (
     <svg
@@ -52,7 +84,15 @@ export function ItemPreview({
       data-polygons={preview.polygons.length}
     >
       {preview.polygons.map((p, i) => (
-        <polygon key={i} points={p.points} fill={p.fill} stroke={p.fill} strokeWidth={0.4} />
+        <polygon
+          key={i}
+          points={p.points}
+          fill={p.fill}
+          fillOpacity={p.opacity}
+          stroke={p.fill}
+          strokeOpacity={p.opacity}
+          strokeWidth={0.4}
+        />
       ))}
     </svg>
   );

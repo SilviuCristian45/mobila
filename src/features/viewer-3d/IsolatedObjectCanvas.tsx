@@ -266,18 +266,22 @@ function LegacyPieceMesh({
     mesh.groups.forEach((grp, i) => g.addGroup(grp.start, grp.count, i));
     g.computeBoundingSphere();
 
-    const mats = mesh.groups.map(
-      (grp) =>
-        new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          roughness: grp.roughness,
-          metalness: grp.metalness,
-          wireframe: displayMode === 'wireframe',
-          transparent: displayMode === 'xray',
-          opacity: displayMode === 'xray' ? 0.35 : 1,
-          depthWrite: displayMode !== 'xray',
-        }),
-    );
+    const mats = mesh.groups.map((grp) => {
+      const baseOpacity = grp.opacity;
+      const xray = displayMode === 'xray';
+      const opacity = xray ? Math.min(baseOpacity, 0.35) : baseOpacity;
+      const translucent = xray || opacity < 1;
+      return new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: grp.roughness,
+        metalness: grp.metalness,
+        wireframe: displayMode === 'wireframe',
+        transparent: translucent,
+        opacity,
+        depthWrite: !translucent,
+        side: translucent ? THREE.DoubleSide : THREE.FrontSide,
+      });
+    });
     const edgeGeo = new THREE.EdgesGeometry(g, 28);
     return { geometry: g, materials: mats, edges: edgeGeo };
   }, [recipe, dims, params, colorHex, slotLooks, hideFronts, displayMode]);

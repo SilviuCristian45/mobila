@@ -87,14 +87,24 @@ export class MaterialCache {
   }
 
   /** Material pentru o grupă a unui obiect (culorile vin din atributul de culoare pe vârf). */
-  object(roughness: number, metalness: number): THREE.MeshStandardMaterial {
-    const key = `o${roughness}|${metalness}`;
+  object(roughness: number, metalness: number, opacity = 1): THREE.MeshStandardMaterial {
+    const o = Math.round(opacity * 100) / 100;
+    const key = o < 1 ? `o${roughness}|${metalness}|${o}` : `o${roughness}|${metalness}`;
     this.used.add(key);
     let m = this.materials.get(key);
     if (!m) {
+      const translucent = o < 1;
       m = {
         texture: null,
-        material: new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness }),
+        material: new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness,
+          metalness,
+          transparent: translucent,
+          opacity: o,
+          depthWrite: !translucent,
+          side: translucent ? THREE.DoubleSide : THREE.FrontSide,
+        }),
       };
       this.materials.set(key, m);
       this.materialsCreated++;

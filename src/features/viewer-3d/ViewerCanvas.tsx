@@ -37,6 +37,25 @@ const EXTERIOR_RECIPES = new Set([
   'vehicle',
   'gazebo',
   'street-lamp',
+  // construcție (doar elementele de exterior: ușile/ferestrele/scările apar și în interior)
+  'roof',
+  'roof-multi',
+  'roof-cross',
+  'roof-cone',
+  'dormer',
+  'canopy',
+  'awning',
+  'porch',
+  'chimney',
+  'facade-wall',
+  'house',
+  'block',
+  'plot',
+  'road',
+  'curb',
+  'paving',
+  'ground',
+  'pool',
 ]);
 
 export interface SceneStats {
@@ -155,7 +174,7 @@ function Scene({
           o.materials.map((m) =>
             m.surfaceLook
               ? materials.surface(m.surfaceLook, m.surfaceLook.baseColorHex, m.roughness)
-              : materials.object(m.roughness, m.metalness),
+              : materials.object(m.roughness, m.metalness, m.opacity),
           ),
         ]),
       ),

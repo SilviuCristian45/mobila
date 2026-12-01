@@ -330,6 +330,32 @@ describe('zone de obiect: materiale pe grupe', () => {
     expect(after.objects.find((o) => o.id === keep.objectId)!.geometry).toBe(chairGeo); // scaunul nu s-a refăcut
     geo.clear();
   });
+
+  it('modelele vitrate exterioare (uși/geamuri) generează material Three semi-transparent pentru sticlă', () => {
+    const cache = new MaterialCache();
+    let doc = must(
+      addObject(
+        clean(),
+        getBuiltinItem('window.arched')!,
+        { position: { x: 1500, y: 1500 } },
+        genId,
+      ),
+    ).doc;
+    doc = must(
+      addObject(doc, getBuiltinItem('door.patio')!, { position: { x: 4000, y: 1500 } }, genId),
+    ).doc;
+    const built = buildSceneObjects(buildScene(doc));
+    expect(built.objects).toHaveLength(2);
+    for (const o of built.objects) {
+      const threeMats = o.materials.map((m) => cache.object(m.roughness, m.metalness, m.opacity));
+      const glassMat = threeMats.find((m) => m.transparent);
+      expect(glassMat).toBeDefined();
+      expect(glassMat!.opacity).toBeLessThan(1);
+      expect(glassMat!.depthWrite).toBe(false);
+    }
+    built.dispose();
+    cache.clear();
+  });
 });
 
 describe('performanță: ~100 de obiecte, mai multe camere, materiale diferite și reutilizate', () => {

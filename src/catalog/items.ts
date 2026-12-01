@@ -2,6 +2,7 @@
 // Itemii se COPIAZĂ în `catalogSnapshot` la prima utilizare (ADR-011); modificarea unui item de aici nu schimbă proiectele
 // existente. Toate prețurile sunt DEMONSTRATIVE (`origin: 'demo'`, vezi docs/PRICING_NOTES.md). Dimensiuni în mm.
 import type { CatalogItem } from '@/domain';
+import { BUILD_ITEMS } from './items-build';
 
 type Range = readonly [number, number];
 type ParamSpec = CatalogItem['paramSpecs'][string];
@@ -1378,4 +1379,6 @@ export const BUILTIN_ITEMS: readonly CatalogItem[] = [
     price: 3400,
     tags: ['mobila-comanda', 'etajera', 'insula', 'bucatarie', 'living'],
   }),
+  // ───────────── Construcție: uși, ferestre, scări, acoperișuri, fațadă, parcelă ─────────────
+  ...BUILD_ITEMS,
 ];

@@ -132,6 +132,40 @@ describe('CatalogBrowser (componentă)', () => {
     expect(screen.getAllByTestId(/^catalog-item-living\.sofa/)).toHaveLength(3);
   });
 
+  it('modul Exterior grupează modelele pe categorii (Uși, Geamuri, Acoperișuri) cu preview-uri și filtrare', () => {
+    render(<CatalogBrowser unit="cm" editable scope="exterior" onAdd={noop} onClose={noop} />);
+    expect(screen.getByTestId('catalog-group-exterior-usi')).toBeTruthy();
+    expect(screen.getByTestId('catalog-group-exterior-ferestre')).toBeTruthy();
+    expect(screen.getByTestId('catalog-group-exterior-acoperisuri')).toBeTruthy();
+
+    for (const id of [
+      'door.modern',
+      'door.double-entrance',
+      'door.patio',
+      'door.rustic',
+      'window.double',
+      'window.panoramic',
+      'window.arched',
+      'window.bay',
+      'window.attic',
+      'roof.gable',
+      'roof.hip',
+      'roof.flat',
+      'roof.shed',
+    ]) {
+      expect(screen.getByTestId(`catalog-item-${id}`)).toBeTruthy();
+    }
+
+    fireEvent.click(screen.getByTestId('catalog-category-exterior-ferestre'));
+    expect(screen.getByTestId('catalog-item-window.arched')).toBeTruthy();
+    expect(screen.queryByTestId('catalog-item-door.modern')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('catalog-category-all'));
+    fireEvent.change(screen.getByTestId('catalog-search'), { target: { value: 'arcada' } });
+    expect(screen.getByTestId('catalog-item-window.arched')).toBeTruthy();
+    expect(screen.queryByTestId('catalog-item-roof.gable')).toBeNull();
+  });
+
   it('doar-citire: elementele sunt dezactivate și un mesaj explică de ce; clic ⇒ onAdd apelat cu itemul', () => {
     const onAdd = vi.fn();
     const { rerender } = render(<CatalogBrowser unit="cm" editable onAdd={onAdd} onClose={noop} />);
