@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { MAX_IMPORT_BYTES } from '@/domain';
-import { APP_NAME, APP_NAME_NOTE } from '@/lib/app-info';
+import { APP_NAME, APP_TAGLINE, APP_VERSION_LABEL } from '@/lib/app-info';
 import { asset, editorHref } from '@/lib/asset';
 import { downloadTextFile, rawBackupFileName } from '@/lib/download';
 import {
@@ -48,13 +48,19 @@ export function Dashboard() {
               <IconPlan2D size={20} />
             </div>
             <div>
-              <h1 className="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl">
-                {APP_NAME}{' '}
-                <span className="text-xs font-normal text-stone-500">({APP_NAME_NOTE})</span>
+              <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-stone-900 sm:text-2xl">
+                <span>{APP_NAME}</span>
+                <a
+                  href={asset('/despre/#istoric-versiuni')}
+                  data-testid="app-version-badge"
+                  title="Vezi istoricul versiunilor"
+                  className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-teal-800 transition-colors hover:bg-teal-100"
+                >
+                  {APP_VERSION_LABEL}
+                </a>
               </h1>
               <p className="text-xs text-stone-600 sm:text-sm">
-                Studio de proiectare 2D/3D, amenajări interior & exterior, mobilă la comandă și
-                buget. Datele rămân pe acest dispozitiv.
+                {APP_TAGLINE} Datele rămân pe acest dispozitiv.
               </p>
             </div>
           </div>

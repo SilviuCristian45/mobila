@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { APP_NAME, APP_VERSION_LABEL } from '@/lib/app-info';
 import { dashboardHref } from '@/lib/asset';
 import { formatDateTime } from '@/lib/format';
 import { useSessionState } from '@/lib/project-runtime/hooks';
@@ -283,7 +284,16 @@ export function SessionView({
           </span>
           <div className="inline-flex items-center gap-1">
             <dt className="sr-only">Format</dt>
-            <dd className="text-stone-500">v{doc.schemaVersion}</dd>
+            <dd className="text-stone-500">Format v{doc.schemaVersion}</dd>
+          </div>
+          <span aria-hidden="true" className="hidden text-stone-300 sm:inline">
+            ·
+          </span>
+          <div className="hidden items-center gap-1 sm:inline-flex">
+            <dt className="sr-only">Versiune aplicație</dt>
+            <dd className="text-stone-500" data-testid="editor-app-version">
+              {APP_NAME} {APP_VERSION_LABEL}
+            </dd>
           </div>
         </dl>
       </footer>

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import licenses from '@/lib/third-party-licenses.json';
-import { APP_NAME, APP_NAME_NOTE, APP_VERSION } from '@/lib/app-info';
+import { APP_NAME, APP_VERSION, RELEASE_NOTES } from '@/lib/app-info';
 import { dashboardHref } from '@/lib/asset';
 import { ThemeToggle } from '@/ui/ThemeToggle';
 
@@ -43,16 +43,52 @@ export default function AboutPage() {
           Despre {APP_NAME}
         </h2>
         <p className={P}>
-          {APP_NAME} ({APP_NAME_NOTE}) este o aplicație web pentru amenajări interioare: desenezi
-          camere la dimensiuni reale, plasezi mobilier, aplici finisaje și estimezi costul. Rulează
-          în browser, fără cont și fără instalare. Versiune:{' '}
-          <span data-testid="about-version">{APP_VERSION}</span>.
+          {APP_NAME} este o aplicație web de proiectare 2D/3D pentru amenajări interioare și
+          exterioare, construcții multi-etaj, instalații (MEP), mobilă la comandă și estimare de
+          buget. Rulează complet în browser, fără cont și fără instalare. Versiune curentă:{' '}
+          <span
+            className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-800"
+            data-testid="about-version"
+          >
+            {APP_VERSION}
+          </span>
+          .
         </p>
         <p className={P}>
           Estimările de cost sunt <strong>orientative</strong>, nu ofertă. Prețurile din catalog
           sunt demonstrative (arbitrare, nu prețuri de piață) și sunt marcate ca atare în aplicație
           și în fișierele exportate. Aplicația nu înlocuiește un proiect de specialitate.
         </p>
+      </section>
+
+      <section aria-labelledby="istoric-versiuni" data-testid="about-changelog">
+        <h2 id="istoric-versiuni" className={H2}>
+          Istoric versiuni
+        </h2>
+        <p className={P}>
+          {APP_NAME} folosește versionare semantică (<code>MAJOR.MINOR.PATCH</code>). Lista completă
+          a modificărilor se găsește și în <code>CHANGELOG.md</code>.
+        </p>
+        <ol className="mt-4 max-w-3xl space-y-4">
+          {RELEASE_NOTES.map((rel) => (
+            <li
+              key={rel.version}
+              className="rounded-xl border border-stone-200 bg-surface p-4"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-base font-semibold text-stone-900">
+                  v{rel.version} — {rel.title}
+                </h3>
+                <time className="text-xs text-stone-500 tabular-nums">{rel.date}</time>
+              </div>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-stone-700">
+                {rel.highlights.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ol>
       </section>
 
       <section aria-labelledby="confidentialitate">

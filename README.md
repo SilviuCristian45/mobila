@@ -1,6 +1,15 @@
-# RoomCraft (nume provizoriu)
+# RoomCraft
 
-Aplicație web de amenajări interioare (planuri 2D, 3D, finisaje, buget), fără backend. **Starea: Etapa 2a — dashboard de proiecte și carcasa editorului (fără editor 2D/3D).** Etapa 1c — domeniu (`src/domain/`) + stare și persistență locală (`src/state/`, `src/persistence/`).** Există logică testată (model, geometrie, buget, scenă ca date, export/import, sesiune cu autosave/undo, Dexie, blocare între taburi); nu există încă interfață, editor, catalog final sau integrare 2D/3D; vezi `docs/ROADMAP.md`.
+Studio web 2D/3D de proiectare rezidențială, amenajări interior & exterior, instalații (MEP), mobilă la comandă și deviz de buget — 100% local în browser, fără cont și fără backend.
+
+## Versionare (SemVer)
+
+Proiectul folosește **Semantic Versioning 2.0.0** (`MAJOR.MINOR.PATCH`), cu `package.json` ca sursă unică de adevăr (`NEXT_PUBLIC_APP_VERSION` injectat automat în `next.config.mjs`) și istoric în [`CHANGELOG.md`](./CHANGELOG.md).
+
+- `pnpm version:patch` — crește versiunea patch (`1.0.0` → `1.0.1`)
+- `pnpm version:minor` — crește versiunea minor (`1.0.0` → `1.1.0`)
+- `pnpm version:major` — crește versiunea major (`1.0.0` → `2.0.0`)
+- Pentru tag Git: `git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin main --follow-tags`
 
 ## Cerințe
 

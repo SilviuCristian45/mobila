@@ -40,4 +40,13 @@ describe('pagina Despre', () => {
     const src = readFileSync('src/app/despre/page.tsx', 'utf8');
     expect(src).not.toMatch(/https?:\/\//);
   });
+
+  it('nu mai afișează „nume provizoriu” și menține versiunea SemVer sincronizată cu package.json', () => {
+    render(<AboutPage />);
+    expect(document.body.textContent).not.toMatch(/nume provizoriu/i);
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(APP_VERSION).toBe(pkg.version);
+    expect(screen.getByTestId('about-changelog').textContent).toContain(`v${pkg.version}`);
+  });
 });

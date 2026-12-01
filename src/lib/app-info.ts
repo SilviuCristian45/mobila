@@ -1,4 +1,33 @@
-/** Numele produsului este provizoriu (ADR-026): se definește într-un singur loc. */
+/** Identitatea aplicației și metadatele de versiune (SemVer: MAJOR.MINOR.PATCH). */
 export const APP_NAME = 'RoomCraft';
-export const APP_NAME_NOTE = 'nume provizoriu';
-export const APP_VERSION: string = process.env.NEXT_PUBLIC_APP_VERSION ?? '0.0.0';
+
+export const APP_TAGLINE =
+  'Studio de proiectare 2D/3D, amenajări interior & exterior, instalații, mobilă la comandă și buget.';
+
+/** Versiunea aplicației, injectată din `package.json` la build (Next.js `env`) cu fallback sincronizat. */
+export const APP_VERSION: string = process.env.NEXT_PUBLIC_APP_VERSION ?? '1.0.0';
+
+export const APP_VERSION_LABEL = `v${APP_VERSION}`;
+
+export interface ReleaseNote {
+  version: string;
+  date: string;
+  title: string;
+  highlights: readonly string[];
+}
+
+export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {
+    version: '1.0.0',
+    date: '2026-12-01',
+    title: 'Prima versiune stabilă RoomCraft',
+    highlights: [
+      'Editor 2D multi-etaj (Subsol, Parter, Etaje, Mansardă) cu fantomă de aliniere (onion-skin), riglă liberă (M) și schiță de fundal calibrabilă.',
+      'Vizualizator 3D interactiv cu umbre dinamice, simulare solară (Zi / Apus / Noapte), lumini automate pe corpuri și mod Plimbare (WASD).',
+      'Bibliotecă procedurală completă: mobilier interior, construcție exterioară (uși, ferestre, acoperișuri) și instalații MEP (electrice, termice, HVAC, sanitare, energie verde).',
+      'Straturi MEP, rutare automată 2D, verificări de siguranță (zone umede IP, necesar termic) și sincronizare trasee în buget.',
+      'Configurator dedicat pentru mobilă la comandă cu fișă de debitare (CSV / Excel) și export 3D (GLB / OBJ / STL).',
+      'Export planșe 2D cotate (SVG / Print PDF) pe specialități, poză HD PNG 3D, șabloane de proiect și buget pe 5 etape de șantier.',
+    ],
+  },
+];

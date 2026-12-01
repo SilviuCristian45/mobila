@@ -1,8 +1,8 @@
 {
   "name": "roomcraft",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "RoomCraft (nume provizoriu) — aplicație web de amenajări interioare. Etapa 1a: fundația proiectului.",
+  "description": "RoomCraft — studio web 2D/3D de proiectare rezidențială, amenajări interior & exterior, instalații MEP, mobilă la comandă și buget.",
   "packageManager": "pnpm@10.34.9",
   "engines": {
     "node": ">=22.12.0"
@@ -26,7 +26,10 @@
     "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm depcruise && pnpm license:check && pnpm test && pnpm build",
     "verify:e2e": "pnpm build && pnpm e2e && pnpm build:base && pnpm e2e:base && pnpm e2e:storage",
     "e2e:storage:build": "node scripts/build-harness.mjs",
-    "e2e:storage": "pnpm e2e:storage:build && playwright test -c playwright.storage.config.ts"
+    "e2e:storage": "pnpm e2e:storage:build && playwright test -c playwright.storage.config.ts",
+    "version:patch": "node scripts/bump-version.mjs patch",
+    "version:minor": "node scripts/bump-version.mjs minor",
+    "version:major": "node scripts/bump-version.mjs major"
   },
   "dependencies": {
     "@react-three/drei": "10.7.9",
