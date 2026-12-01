@@ -3,6 +3,7 @@
 // valorile implicite ale rețetei, deci un document poate omite chei. Lungimile interne sunt în metri.
 import { builder, type Builder, type Params, type Part, type Size3 } from './parts';
 import { BUILD_RECIPES } from './recipes-build';
+import { MEP_RECIPES } from './mep';
 
 export interface Recipe {
   id: string;
@@ -1998,6 +1999,7 @@ export const RECIPES: Readonly<Record<string, Recipe>> = Object.fromEntries(
     customCorner,
     customIsland,
     ...BUILD_RECIPES,
+    ...MEP_RECIPES,
   ].map((r) => [r.id, r]),
 );
 

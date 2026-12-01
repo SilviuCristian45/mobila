@@ -425,3 +425,50 @@ export function IconRoof(p: IconProps) {
     </Svg>
   );
 }
+
+export function IconBolt(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M13 2 4.5 13.5H12L11 22l8.5-11.5H12Z" />
+    </Svg>
+  );
+}
+
+export function IconFlame(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M12 3c.5 3.5-2.5 5-2.5 8a4.5 4.5 0 0 0 9 0c0-3.5-3-5.5-2.5-8-1.5 1.5-2.5 1.5-4 0Z" />
+      <path d="M12 19a2.5 2.5 0 0 1-2.5-2.5c0-1.5 1.5-2.5 2.5-4 1 1.5 2.5 2.5 2.5 4A2.5 2.5 0 0 1 12 19Z" />
+    </Svg>
+  );
+}
+
+export function IconWind(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M9.5 4.5A2.5 2.5 0 1 1 12 7H3" />
+      <path d="M17.5 8.5A2.5 2.5 0 1 1 20 11H3" />
+      <path d="M12.5 19.5A2.5 2.5 0 1 0 15 17H3" />
+    </Svg>
+  );
+}
+
+export function IconDroplet(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M12 3s6 6.8 6 11a6 6 0 1 1-12 0c0-4.2 6-11 6-11Z" />
+    </Svg>
+  );
+}
+
+export function IconSolar(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4 17 7 8h10l3 9Z" />
+      <path d="M12 8v9" />
+      <path d="M5.5 12.5h13" />
+      <path d="M12 17v3" />
+      <path d="M8 20h8" />
+    </Svg>
+  );
+}

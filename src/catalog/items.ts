@@ -3,6 +3,7 @@
 // existente. Toate prețurile sunt DEMONSTRATIVE (`origin: 'demo'`, vezi docs/PRICING_NOTES.md). Dimensiuni în mm.
 import type { CatalogItem } from '@/domain';
 import { BUILD_ITEMS } from './items-build';
+import { MEP_ITEMS } from './items-mep';
 
 type Range = readonly [number, number];
 type ParamSpec = CatalogItem['paramSpecs'][string];
@@ -1381,4 +1382,6 @@ export const BUILTIN_ITEMS: readonly CatalogItem[] = [
   }),
   // ───────────── Construcție: uși, ferestre, scări, acoperișuri, fațadă, parcelă ─────────────
   ...BUILD_ITEMS,
+  // ───────────── Instalații (MEP): electrice, încălzire/termice, răcire/ventilație, sanitare, energie ─────────────
+  ...MEP_ITEMS,
 ];

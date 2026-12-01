@@ -56,6 +56,11 @@ const EXTERIOR_RECIPES = new Set([
   'paving',
   'ground',
   'pool',
+  // instalații exterioare & energie
+  'mep-outdoor-unit',
+  'mep-solar',
+  'mep-ev-charger',
+  'mep-meter-box',
 ]);
 
 export interface SceneStats {

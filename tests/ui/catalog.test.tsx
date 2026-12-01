@@ -113,6 +113,11 @@ describe('CatalogBrowser (componentă)', () => {
       'electrocasnice',
       'iluminat-decor',
       'diverse',
+      'instalatii-electrice',
+      'instalatii-termice',
+      'instalatii-climatizare',
+      'instalatii-sanitare',
+      'exterior-instalatii',
     ])
       expect(screen.getByTestId(`catalog-category-${c}`)).toBeTruthy();
   });
@@ -137,6 +142,7 @@ describe('CatalogBrowser (componentă)', () => {
     expect(screen.getByTestId('catalog-group-exterior-usi')).toBeTruthy();
     expect(screen.getByTestId('catalog-group-exterior-ferestre')).toBeTruthy();
     expect(screen.getByTestId('catalog-group-exterior-acoperisuri')).toBeTruthy();
+    expect(screen.getByTestId('catalog-group-exterior-instalatii')).toBeTruthy();
 
     for (const id of [
       'door.modern',
@@ -152,6 +158,11 @@ describe('CatalogBrowser (componentă)', () => {
       'roof.hip',
       'roof.flat',
       'roof.shed',
+      'extmep.ac-outdoor',
+      'extmep.heat-pump',
+      'extmep.solar-panel',
+      'extmep.ev-charger',
+      'extmep.meter-box',
     ]) {
       expect(screen.getByTestId(`catalog-item-${id}`)).toBeTruthy();
     }

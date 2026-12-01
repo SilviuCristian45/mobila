@@ -4,13 +4,29 @@ import { useId, useMemo, useState } from 'react';
 import type { CatalogItem } from '@/domain';
 import { BUILTIN_ITEMS, CATEGORIES, isExteriorCategory, searchCatalog } from '@/catalog';
 import { formatLength } from '@/lib/format';
-import { IconDoor, IconRoof, IconSearch, IconWindow, IconX } from '@/ui/icons';
+import {
+  IconBolt,
+  IconDoor,
+  IconDroplet,
+  IconFlame,
+  IconRoof,
+  IconSearch,
+  IconSolar,
+  IconWind,
+  IconWindow,
+  IconX,
+} from '@/ui/icons';
 import { ItemPreview } from './ItemPreview';
 
 function CategoryIcon({ id }: { id: string }) {
   if (id === 'exterior-usi') return <IconDoor size={12} />;
   if (id === 'exterior-ferestre') return <IconWindow size={12} />;
   if (id === 'exterior-acoperisuri') return <IconRoof size={12} />;
+  if (id === 'exterior-instalatii') return <IconSolar size={12} />;
+  if (id === 'instalatii-electrice') return <IconBolt size={12} />;
+  if (id === 'instalatii-termice') return <IconFlame size={12} />;
+  if (id === 'instalatii-climatizare') return <IconWind size={12} />;
+  if (id === 'instalatii-sanitare') return <IconDroplet size={12} />;
   return null;
 }
 
@@ -136,7 +152,9 @@ export function CatalogBrowser({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
-              exteriorOnly ? 'Caută ușă, geam, acoperiș, gard…' : 'Caută canapea, dulap, WC…'
+              exteriorOnly
+                ? 'Caută ușă, geam, acoperiș, panou solar…'
+                : 'Caută canapea, calorifer, priză, AC…'
             }
             className="min-h-8 w-full rounded-lg border border-stone-200 bg-surface-subtle py-1 pr-2.5 pl-8 text-xs text-stone-900 placeholder:text-stone-400 focus-visible:border-teal-600 focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-700"
             data-testid="catalog-search"
