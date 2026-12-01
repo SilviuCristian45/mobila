@@ -12,11 +12,13 @@ import {
   IconRoof,
   IconSearch,
   IconSolar,
+  IconTrash,
   IconWind,
   IconWindow,
   IconX,
 } from '@/ui/icons';
 import { ItemPreview } from './ItemPreview';
+import type { SavedObjectPreset } from './presetsLibrary';
 
 function CategoryIcon({ id }: { id: string }) {
   if (id === 'exterior-usi') return <IconDoor size={12} />;
@@ -43,6 +45,9 @@ export function CatalogBrowser({
   unit,
   editable,
   scope = 'all',
+  savedPresets = [],
+  onInsertPreset,
+  onDeletePreset,
   onAdd,
   onClose,
 }: {
@@ -50,6 +55,9 @@ export function CatalogBrowser({
   unit: 'mm' | 'cm' | 'm';
   editable: boolean;
   scope?: 'all' | 'exterior';
+  savedPresets?: readonly SavedObjectPreset[];
+  onInsertPreset?: (preset: SavedObjectPreset) => void;
+  onDeletePreset?: (presetId: string) => void;
   onAdd: (item: CatalogItem) => void;
   onClose: () => void;
 }) {
@@ -199,6 +207,46 @@ export function CatalogBrowser({
         >
           Proiectul este doar pentru citire în acest tab: nu se pot adăuga obiecte.
         </p>
+      ) : null}
+
+      {savedPresets.length > 0 && onInsertPreset ? (
+        <div
+          className="space-y-1.5 rounded-xl border border-teal-200/80 bg-teal-50/40 p-2"
+          data-testid="saved-presets-section"
+        >
+          <p className="text-[10px] font-semibold tracking-wider text-teal-900 uppercase">
+            Preseturi salvate ({savedPresets.length})
+          </p>
+          <ul className="space-y-1">
+            {savedPresets.map((p) => (
+              <li key={p.id} className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={!editable}
+                  onClick={() => onInsertPreset(p)}
+                  data-testid={`preset-insert-${p.id}`}
+                  className="flex min-w-0 flex-1 items-center justify-between rounded-lg border border-stone-200 bg-surface px-2 py-1 text-left text-[11px] font-medium text-stone-800 hover:border-teal-500 hover:bg-teal-50/40 disabled:opacity-50"
+                >
+                  <span className="truncate">{p.name}</span>
+                  <span className="ml-1 shrink-0 text-[10px] text-stone-400">
+                    {p.items.length} {p.items.length === 1 ? 'obj' : 'obj'}
+                  </span>
+                </button>
+                {onDeletePreset ? (
+                  <button
+                    type="button"
+                    aria-label={`Șterge presetul ${p.name}`}
+                    onClick={() => onDeletePreset(p.id)}
+                    data-testid={`preset-delete-${p.id}`}
+                    className="rounded-md p-1 text-stone-400 hover:bg-red-50 hover:text-red-700"
+                  >
+                    <IconTrash size={12} />
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
       <p

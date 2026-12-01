@@ -28,7 +28,7 @@ import {
 import type { ProjectSession } from '@/state/session';
 import type { CanvasHandlers } from './PlanCanvas';
 import { DRAG_THRESHOLD_PX, OPENING_STEP_MM, SNAP_RADIUS_PX, type Gesture } from './editorSupport';
-import type { Drag, Notice, RoomPreset, Selection, Tool, WallDraft } from './types';
+import type { Drag, MeasureDraft, Notice, RoomPreset, Selection, Tool, WallDraft } from './types';
 import { nearestNode, snapToGrid, toWorld, type View } from './view';
 
 export interface CanvasHandlersContext {
@@ -38,12 +38,15 @@ export interface CanvasHandlersContext {
   autoFit: MutableRefObject<boolean>;
   grid: number;
   doc: ProjectDocument;
+  activeLevelId?: string;
   session: ProjectSession;
   genId: () => string;
   editable: boolean;
   tool: Tool;
   draft: WallDraft | null;
   setDraft: (d: WallDraft | null) => void;
+  measure?: MeasureDraft | null;
+  setMeasure?: (m: MeasureDraft | null) => void;
   setNotice: Dispatch<SetStateAction<Notice | null>>;
   runNotice: (label: string, op: (d: ProjectDocument) => Result<ProjectDocument>) => boolean;
   selection: Selection;
@@ -67,12 +70,15 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
     autoFit,
     grid,
     doc,
+    activeLevelId,
     session,
     genId,
     editable,
     tool,
     draft,
     setDraft,
+    measure,
+    setMeasure,
     setNotice,
     runNotice,
     selection,
@@ -106,7 +112,10 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
   /** Capătul propus pentru perete: nod existent aproape de cursor, altfel punctul de pe grilă. */
   const wallEndpoint = (e: { clientX: number; clientY: number; altKey: boolean }) => {
     const w = worldOf(e);
-    const hit = nearestNode(Object.values(doc.nodes), w, SNAP_RADIUS_PX / view.zoom);
+    const levelNodes = activeLevelId
+      ? Object.values(doc.nodes).filter((n) => n.levelId === activeLevelId)
+      : Object.values(doc.nodes);
+    const hit = nearestNode(levelNodes, w, SNAP_RADIUS_PX / view.zoom);
     if (hit) return { ref: { nodeId: hit.id }, at: { x: hit.x, y: hit.y }, snapNodeId: hit.id };
     const at = snapPoint(e);
     return { ref: { x: at.x, y: at.y }, at, snapNodeId: null };
@@ -123,7 +132,7 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
     if (draft.from.x === end.at.x && draft.from.y === end.at.y) return;
     let wallId: string | null = null;
     const ok = runNotice('Adaugă perete', (d) => {
-      const r = addWall(d, draft.start, end.ref, genId);
+      const r = addWall(d, draft.start, end.ref, genId, { levelId: activeLevelId });
       if (!r.ok) return r;
       wallId = r.value.wallId;
       return { ok: true, value: r.value.doc };
@@ -144,6 +153,16 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
     } else setDraft(null);
   };
 
+  const measureToolClick = (e: { clientX: number; clientY: number; altKey: boolean }) => {
+    if (!setMeasure) return;
+    const pt = snapPoint(e);
+    if (!measure || measure.locked) {
+      setMeasure({ a: pt, b: pt, locked: false });
+    } else {
+      setMeasure({ a: measure.a, b: pt, locked: true });
+    }
+  };
+
   const handlers: CanvasHandlers = {
     onBackgroundDown: (e) => {
       if (e.button !== 0 && e.button !== 1) return;
@@ -151,6 +170,7 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
         if (e.button === 0) dropGhost();
         return;
       }
+      if (tool === 'measure' && e.button === 0) return measureToolClick(e);
       if (tool === 'wall' && e.button === 0) return wallToolClick(e);
       setSelection(null);
       onSelectObject?.(null);
@@ -200,6 +220,7 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
       if (e.button !== 0) return;
       e.stopPropagation();
       if (placing) return dropGhost();
+      if (tool === 'measure') return measureToolClick(e);
       if (tool === 'wall') return wallToolClick(e);
       setNotice(null);
       if (kind === 'object') {
@@ -277,7 +298,9 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
     onMove: (e) => {
       const g = gesture.current;
       if (!g) {
-        if (tool === 'wall' && draft) {
+        if (tool === 'measure' && measure && !measure.locked && setMeasure) {
+          setMeasure({ ...measure, b: snapPoint(e) });
+        } else if (tool === 'wall' && draft) {
           const end = wallEndpoint(e);
           setDraft({ ...draft, to: end.at, snapNodeId: end.snapNodeId });
         }

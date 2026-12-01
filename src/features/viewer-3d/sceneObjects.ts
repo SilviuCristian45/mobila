@@ -14,6 +14,7 @@ const EDGE_THRESHOLD_DEG = 30;
 export interface WallMeshData {
   id: string;
   wallId: string;
+  levelId: string;
   /** Aspectele fețelor (chei în `scene.looks`); grupele geometriei: 0 = stânga, 1 = dreapta, 2 = restul. */
   left: string | null;
   right: string | null;
@@ -25,12 +26,16 @@ export interface WallMeshData {
 export interface FloorMeshData {
   id: string;
   roomId: string;
+  levelId: string;
+  /** Cota podelei (elevația nivelului), în metri. */
+  y: number;
   geometry: THREE.BufferGeometry;
   colorHex: string;
   look: string | null;
 }
 export interface ObjectMeshData {
   id: string;
+  levelId: string;
   /** Plasă cu culori pe vârf (un singur mesh per obiect); partajată între obiecte identice. */
   geometry: THREE.BufferGeometry;
   /** Baza obiectului (centrul amprentei, la cota de jos), în metri. */
@@ -292,9 +297,10 @@ function shapeFrom(polygon: readonly Pt[]): THREE.Shape {
 export function sceneBounds(scene: SceneDescription): SceneBounds | null {
   let minX = Infinity,
     minZ = Infinity,
+    minY = Infinity,
     maxX = -Infinity,
     maxZ = -Infinity,
-    maxY = 0;
+    maxY = -Infinity;
   const visit = (polygon: readonly Pt[]) => {
     for (const p of polygon) {
       minX = Math.min(minX, p.x);
@@ -305,9 +311,14 @@ export function sceneBounds(scene: SceneDescription): SceneBounds | null {
   };
   for (const p of scene.prisms) {
     visit(p.polygon);
+    minY = Math.min(minY, p.y0);
     maxY = Math.max(maxY, p.y1);
   }
-  for (const f of scene.floors) visit(f.polygon);
+  for (const f of scene.floors) {
+    visit(f.polygon);
+    minY = Math.min(minY, f.elevationMm);
+    maxY = Math.max(maxY, f.elevationMm);
+  }
   for (const b of scene.boxes) {
     // amprenta rotită a obiectului (cutie circumscrisă), în mm
     const hw = (b.size[0] * 1000) / 2,
@@ -327,10 +338,13 @@ export function sceneBounds(scene: SceneDescription): SceneBounds | null {
       minZ = Math.min(minZ, wz);
       maxZ = Math.max(maxZ, wz);
     }
+    minY = Math.min(minY, (b.center[1] - b.size[1] / 2) * 1000);
     maxY = Math.max(maxY, (b.center[1] + b.size[1] / 2) * 1000);
   }
   if (!Number.isFinite(minX)) return null;
-  return { min: [minX / 1000, 0, minZ / 1000], max: [maxX / 1000, maxY / 1000, maxZ / 1000] };
+  const loY = Number.isFinite(minY) ? Math.min(0, minY) : 0;
+  const hiY = Number.isFinite(maxY) ? Math.max(0, maxY) : 0;
+  return { min: [minX / 1000, loY / 1000, minZ / 1000], max: [maxX / 1000, hiY / 1000, maxZ / 1000] };
 }
 
 export function buildSceneObjects(scene: SceneDescription, cache?: GeometryCache): SceneObjects {
@@ -345,6 +359,7 @@ export function buildSceneObjects(scene: SceneDescription, cache?: GeometryCache
     return {
       id: p.id,
       wallId: p.wallId,
+      levelId: p.levelId,
       left: p.left,
       right: p.right,
       geometry,
@@ -355,6 +370,8 @@ export function buildSceneObjects(scene: SceneDescription, cache?: GeometryCache
   const floors: FloorMeshData[] = scene.floors.map((f) => ({
     id: f.id,
     roomId: f.roomId,
+    levelId: f.levelId,
+    y: f.elevationMm / 1000,
     geometry: floorGeometry(f.polygon, f.look ? (scene.looks[f.look] ?? null) : null),
     colorHex: f.colorHex,
     look: f.look,
@@ -370,6 +387,7 @@ export function buildSceneObjects(scene: SceneDescription, cache?: GeometryCache
     if (!cache) own.push(geometry);
     return {
       id: b.id,
+      levelId: b.levelId,
       geometry,
       position: [b.center[0], b.center[1] - b.size[1] / 2, b.center[2]],
       rotationY: b.rotationY,

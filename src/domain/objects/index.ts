@@ -148,16 +148,23 @@ export function suggestPlacement(
   item: CatalogItem,
   size: ObjectSize = item.defaultSize,
   geometry: GeometryModel = analyzeGeometry(doc),
+  targetLevelId?: string,
 ): Placement {
+  const levelId =
+    targetLevelId && doc.levels[targetLevelId] ? targetLevelId : levelIdOf(doc) ?? undefined;
   const free = (p: Pt) =>
     !Object.values(doc.objects).some(
       (o) =>
+        (!levelId || o.levelId === levelId) &&
         Math.abs(o.position.x - p.x) < (o.size.widthMm + size.widthMm) / 2 &&
         Math.abs(o.position.y - p.y) < (o.size.depthMm + size.depthMm) / 2,
     );
 
   if (isExteriorItem(item)) {
-    const allPts = [...geometry.rooms.values()].flatMap((r) => r.polygon);
+    const levelRooms = [...geometry.rooms.values()].filter(
+      (r) => !levelId || doc.rooms[r.roomId]?.levelId === levelId,
+    );
+    const allPts = levelRooms.flatMap((r) => r.polygon);
     const hasRooms = allPts.length > 0;
     const base: Pt = hasRooms
       ? {
@@ -169,8 +176,7 @@ export function suggestPlacement(
       : { x: 0, y: 0 };
     const stepX = Math.max(500, Math.round(size.widthMm + 600));
     const stepY = Math.max(500, Math.round(size.depthMm + 600));
-    const outsideRooms = (p: Pt) =>
-      ![...geometry.rooms.values()].some((r) => pointInPolygon(p, r.polygon));
+    const outsideRooms = (p: Pt) => !levelRooms.some((r) => pointInPolygon(p, r.polygon));
     for (let ring = 0; ring <= 6; ring++) {
       for (let dy = -ring; dy <= ring; dy++) {
         for (let dx = 0; dx <= ring; dx++) {
@@ -182,7 +188,9 @@ export function suggestPlacement(
     return { position: base, rotationDeg: 0 };
   }
 
-  const rooms = [...geometry.rooms.values()].sort((a, b) => (a.roomId < b.roomId ? -1 : 1));
+  const rooms = [...geometry.rooms.values()]
+    .filter((r) => !levelId || doc.rooms[r.roomId]?.levelId === levelId)
+    .sort((a, b) => (a.roomId < b.roomId ? -1 : 1));
   const room = rooms[0];
   if (!room) return { position: { x: 0, y: 0 }, rotationDeg: 0 };
 
@@ -250,6 +258,7 @@ export interface NewObjectOptions {
   position: Pt;
   rotationDeg?: number;
   wallId?: string;
+  levelId?: string;
   size?: ObjectSize;
   params?: ObjectParams;
   colorHex?: string;
@@ -266,7 +275,8 @@ export function addObject(
   options: NewObjectOptions,
   genId: () => string,
 ): Result<{ doc: ProjectDocument; objectId: string }> {
-  const levelId = levelIdOf(doc);
+  const levelId =
+    options.levelId && doc.levels[options.levelId] ? options.levelId : levelIdOf(doc);
   if (!levelId) return { ok: false, error: 'Proiectul nu are niciun nivel.' };
   if (!isInt(options.position.x) || !isInt(options.position.y))
     return { ok: false, error: 'Poziția trebuie să fie în milimetri întregi.' };

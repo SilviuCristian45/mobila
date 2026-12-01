@@ -177,10 +177,13 @@ describe('date invalide: respinse controlat, cu coduri explicite (nu aruncă, nu
     );
     expect(codes(d)).toContain('room-collapsed');
   });
-  it('nivel: exact unul în MVP', () => {
+  it('nivel: minim unul; proiectele multi-etaj sunt valide', () => {
     const d = square();
     d.levels.L2 = { id: 'L2', name: 'Etaj', elevationMm: 2800, ceilingHeightMm: 2600 };
-    expect(codes(d)).toEqual(['level-count']);
+    expect(codes(d)).toEqual([]);
+    const emptyLevels = square();
+    emptyLevels.levels = {};
+    expect(codes(emptyLevels)).toContain('level-count');
   });
   it('prea mulți pereți → validare refuzată (limită documentată)', () => {
     const nodes: Array<[string, number, number]> = [];

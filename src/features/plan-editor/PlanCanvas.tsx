@@ -42,6 +42,28 @@ export interface CanvasHandlers {
 /** Poziția mânerului pe latură (fracțiune din lungime): departe de cota din mijloc, ca să nu se acopere. */
 const HANDLE_AT = 0.3;
 
+export interface CanvasMepRoute {
+  id: string;
+  kind: 'electrical' | 'thermal' | 'hvac' | 'plumbing';
+  points: readonly Pt[];
+}
+
+export interface PlanUnderlay {
+  url: string;
+  xMm: number;
+  yMm: number;
+  widthMm: number;
+  heightMm: number;
+  opacity: number;
+}
+
+const MEP_ROUTE_STROKE: Record<CanvasMepRoute['kind'], string> = {
+  electrical: '#d97706',
+  thermal: '#dc2626',
+  hvac: '#0284c7',
+  plumbing: '#2563eb',
+};
+
 interface Props {
   svgRef: RefObject<SVGSVGElement | null>;
   doc: ProjectDocument;
@@ -55,6 +77,12 @@ interface Props {
   drag: Drag | null;
   draft: WallDraft | null;
   ghost?: PlacementGhost | null;
+  activeLevelId?: string;
+  ghostLevelId?: string | null;
+  visibleObjectIds?: ReadonlySet<string> | null;
+  mepRoutes?: readonly CanvasMepRoute[];
+  underlay?: PlanUnderlay | null;
+  measureLine?: { a: Pt; b: Pt } | null;
   handlers: CanvasHandlers;
 }
 
@@ -310,6 +338,12 @@ export function PlanCanvas({
   drag,
   draft,
   ghost = null,
+  activeLevelId,
+  ghostLevelId = null,
+  visibleObjectIds = null,
+  mepRoutes = [],
+  underlay = null,
+  measureLine = null,
   handlers,
 }: Props) {
   const { zoom } = view;
@@ -365,7 +399,28 @@ export function PlanCanvas({
     w: size.w / zoom,
     h: size.h / zoom,
   };
-  const nodes = Object.values(doc.nodes);
+  const nodes = Object.values(doc.nodes).filter(
+    (n) => !activeLevelId || n.levelId === activeLevelId,
+  );
+  const activeRooms = [...geometry.rooms.values()].filter(
+    (r) => !activeLevelId || doc.rooms[r.roomId]?.levelId === activeLevelId,
+  );
+  const activeWalls = Object.values(doc.walls).filter(
+    (w) => !activeLevelId || w.levelId === activeLevelId,
+  );
+  const activeWallSet = new Set(activeWalls.map((w) => w.id));
+  const activeOpenings = Object.values(doc.openings).filter((o) => activeWallSet.has(o.wallId));
+  const activeObjects = Object.values(doc.objects).filter(
+    (o) =>
+      (!activeLevelId || o.levelId === activeLevelId) &&
+      (!visibleObjectIds || visibleObjectIds.has(o.id)),
+  );
+  const ghostWalls = ghostLevelId
+    ? Object.values(doc.walls).filter((w) => w.levelId === ghostLevelId)
+    : [];
+  const ghostRooms = ghostLevelId
+    ? [...geometry.rooms.values()].filter((r) => doc.rooms[r.roomId]?.levelId === ghostLevelId)
+    : [];
   // finisaje: podeaua colorează camera; fața peretelui cu material primește o bandă colorată pe latura ei
   const floorFinish = new Map<string, string>();
   const faceFinish: Array<{ key: string; wallId: string; side: 'left' | 'right'; color: string }> =
@@ -422,9 +477,54 @@ export function PlanCanvas({
           />
         ) : null}
 
+        {/* imagine schiță / plan de fundal calibrată */}
+        {underlay ? (
+          <image
+            href={underlay.url}
+            x={underlay.xMm}
+            y={underlay.yMm}
+            width={underlay.widthMm}
+            height={underlay.heightMm}
+            opacity={underlay.opacity}
+            preserveAspectRatio="none"
+            pointerEvents="none"
+            data-testid="plan-underlay"
+          />
+        ) : null}
+
+        {/* fantomă semi-transparentă a nivelului inferior (onion-skinning multi-etaj) */}
+        {drawable && ghostLevelId ? (
+          <g opacity={0.28} pointerEvents="none" data-testid="level-onion-skin">
+            {ghostRooms.map((r) => (
+              <polygon
+                key={`g-r-${r.roomId}`}
+                points={pts(r.polygon)}
+                className="fill-stone-300/60 stroke-stone-500"
+                strokeWidth={1}
+                strokeDasharray="6 4"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+            {ghostWalls.map((w) => {
+              const fp = geometry.footprints.get(w.id);
+              if (!fp) return null;
+              return (
+                <polygon
+                  key={`g-w-${w.id}`}
+                  points={pts(fp.polygon)}
+                  className="fill-stone-500/70 stroke-stone-700"
+                  strokeWidth={1}
+                  strokeDasharray="4 3"
+                  vectorEffect="non-scaling-stroke"
+                />
+              );
+            })}
+          </g>
+        ) : null}
+
         {/* camere */}
         {drawable
-          ? [...geometry.rooms.values()].map((r) => {
+          ? activeRooms.map((r) => {
               const room = doc.rooms[r.roomId]!;
               const c = polygonCentroid(r.polygon);
               const sel = isSel('room', r.roomId);
@@ -466,7 +566,7 @@ export function PlanCanvas({
 
         {/* pereți */}
         {drawable
-          ? Object.values(doc.walls).map((w) => {
+          ? activeWalls.map((w) => {
               const fp = geometry.footprints.get(w.id);
               if (!fp) return null;
               const sel = isSel('wall', w.id);
@@ -487,7 +587,7 @@ export function PlanCanvas({
                 />
               );
             })
-          : Object.values(doc.walls).map((w) => {
+          : activeWalls.map((w) => {
               // plan invalid: doar axele, în roșu, ca să se vadă UNDE e problema
               const a = doc.nodes[w.startNodeId];
               const b = doc.nodes[w.endNodeId];
@@ -512,7 +612,9 @@ export function PlanCanvas({
 
         {/* finisaje pe fețele pereților (bandă subțire pe fața interioară) */}
         {drawable
-          ? faceFinish.map((f) => {
+          ? faceFinish
+              .filter((f) => activeWallSet.has(f.wallId))
+              .map((f) => {
               const fp = geometry.footprints.get(f.wallId);
               if (!fp) return null;
               const side = f.side === 'left' ? fp.left : fp.right;
@@ -542,7 +644,7 @@ export function PlanCanvas({
 
         {/* goluri */}
         {drawable
-          ? Object.values(doc.openings).map((o) => {
+          ? activeOpenings.map((o) => {
               const fp = geometry.footprints.get(o.wallId);
               if (!fp) return null;
               return (
@@ -560,7 +662,7 @@ export function PlanCanvas({
           : null}
 
         {/* obiecte (mobilier etc.): amprenta în plan, cu indicator de orientare (fața) */}
-        {Object.values(doc.objects).map((o) => (
+        {activeObjects.map((o) => (
           <ObjectShape
             key={o.id}
             doc={doc}
@@ -572,9 +674,53 @@ export function PlanCanvas({
           />
         ))}
 
+        {/* trasee automate de instalații (electric, termic, HVAC, sanitar) */}
+        {mepRoutes.length > 0 ? (
+          <g pointerEvents="none" data-testid="mep-routes-layer">
+            {mepRoutes.map((route) => (
+              <polyline
+                key={route.id}
+                points={pts(route.points)}
+                fill="none"
+                stroke={MEP_ROUTE_STROKE[route.kind]}
+                strokeWidth={2}
+                strokeDasharray={route.kind === 'electrical' ? '6 4' : undefined}
+                strokeOpacity={0.85}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+          </g>
+        ) : null}
+
+        {/* riglă liberă de măsurare punct-la-punct */}
+        {measureLine ? (
+          <g pointerEvents="none" data-testid="plan-measure-line">
+            <line
+              x1={measureLine.a.x}
+              y1={measureLine.a.y}
+              x2={measureLine.b.x}
+              y2={measureLine.b.y}
+              stroke="#0f766e"
+              strokeWidth={2}
+              strokeDasharray="6 3"
+              vectorEffect="non-scaling-stroke"
+            />
+            <circle cx={measureLine.a.x} cy={measureLine.a.y} r={4 / zoom} fill="#0f766e" />
+            <circle cx={measureLine.b.x} cy={measureLine.b.y} r={4 / zoom} fill="#0f766e" />
+            <Label
+              at={mid(measureLine.a, measureLine.b)}
+              text={`${formatLength(Math.hypot(measureLine.b.x - measureLine.a.x, measureLine.b.y - measureLine.a.y), unit)}`}
+              zoom={zoom}
+              angle={readableAngleDeg(measureLine.a, measureLine.b)}
+              tone="strong"
+              testId="measure-distance-label"
+            />
+          </g>
+        ) : null}
+
         {/* cote: laturile interioare ale camerelor */}
         {drawable && showEdgeDims
-          ? [...geometry.rooms.values()].flatMap((r) => {
+          ? activeRooms.flatMap((r) => {
               const c = polygonCentroid(r.polygon);
               return r.edges.map((e) => {
                 const m = mid(e.start, e.end);

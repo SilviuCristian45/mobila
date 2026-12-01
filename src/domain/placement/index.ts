@@ -68,9 +68,14 @@ export interface InteriorFace {
 }
 
 /** Fețele interioare ale tuturor camerelor (din geometria domeniului, nu recalculată). */
-export function interiorFaces(doc: ProjectDocument, geometry: GeometryModel): InteriorFace[] {
+export function interiorFaces(
+  doc: ProjectDocument,
+  geometry: GeometryModel,
+  levelId?: string,
+): InteriorFace[] {
   const out: InteriorFace[] = [];
-  for (const room of geometry.rooms.values())
+  for (const room of geometry.rooms.values()) {
+    if (levelId && doc.rooms[room.roomId]?.levelId !== levelId) continue;
     for (const e of room.edges) {
       const wall = doc.walls[e.wallId];
       if (!wall) continue;
@@ -91,6 +96,7 @@ export function interiorFaces(doc: ProjectDocument, geometry: GeometryModel): In
         length,
       });
     }
+  }
   return out;
 }
 
@@ -156,7 +162,7 @@ export function snapPlacement(
   const exterior = isExteriorItem(item);
 
   if (item.mounting === 'wall' && !exterior) {
-    const faces = interiorFaces(doc, geometry);
+    const faces = interiorFaces(doc, geometry, obj.levelId);
     let best: { f: InteriorFace; d: number } | null = null;
     for (const f of faces) {
       const d = distToSegment(raw.position, f.a, f.b);
@@ -189,7 +195,7 @@ export function snapPlacement(
   const wallAxes = new Set<'x' | 'y'>();
 
   if (item.mounting === 'floor' && settings.walls) {
-    const faces = interiorFaces(doc, geometry);
+    const faces = interiorFaces(doc, geometry, obj.levelId);
     const used: Pt[] = [];
     for (let pass = 0; pass < 2; pass++) {
       const corners = footprintOf(p, rot, obj.size.widthMm, obj.size.depthMm);
@@ -224,7 +230,7 @@ export function snapPlacement(
       const halfOther = (axis === 'x' ? d : w) / 2;
       let best: { delta: number; o: PlacedObject; edge: number } | null = null;
       for (const o of Object.values(doc.objects)) {
-        if (o.id === objectId) continue;
+        if (o.id === objectId || o.levelId !== obj.levelId) continue;
         const oi = itemOf(doc, o);
         if (!oi || oi.mounting !== item.mounting) continue;
         const r = ((o.rotationDeg % 90) + 90) % 90;
@@ -340,11 +346,16 @@ export function validatePlacement(
   const exterior = isExteriorItem(item);
 
   let crosses = false;
-  for (const fp of geometry.footprints.values())
+  for (const fp of geometry.footprints.values()) {
+    if (fp.frame.wall.levelId !== obj.levelId) continue;
     if (penetration(F, fp.polygon) > 3) {
       crosses = true;
       break;
     }
+  }
+  const levelRooms = [...geometry.rooms.values()].filter(
+    (r) => doc.rooms[r.roomId]?.levelId === obj.levelId,
+  );
   if (crosses)
     issues.push({
       code: 'crosses-wall',
@@ -353,10 +364,8 @@ export function validatePlacement(
         ? 'Elementul exterior se suprapune cu un perete.'
         : 'Obiectul traversează un perete.',
     });
-  else if (!exterior && geometry.rooms.size > 0) {
-    const inRoom = [...geometry.rooms.values()].some((r) =>
-      F.every((c) => insideTol(c, r.polygon)),
-    );
+  else if (!exterior && levelRooms.length > 0) {
+    const inRoom = levelRooms.some((r) => F.every((c) => insideTol(c, r.polygon)));
     if (!inRoom)
       issues.push({
         code: 'outside-room',
@@ -367,7 +376,7 @@ export function validatePlacement(
 
   if (item.mounting === 'wall' && !exterior) {
     const f = frontOf(obj.rotationDeg);
-    const ok = interiorFaces(doc, geometry).some((face) => {
+    const ok = interiorFaces(doc, geometry, obj.levelId).some((face) => {
       const dn = dot(sub(obj.position, face.a), face.n);
       const t = dot(sub(obj.position, face.a), face.u);
       return (
@@ -396,7 +405,7 @@ export function validatePlacement(
     });
 
   for (const o of Object.values(doc.objects)) {
-    if (o.id === obj.id) continue;
+    if (o.id === obj.id || o.levelId !== obj.levelId) continue;
     const verticalOverlap =
       obj.elevationMm < o.elevationMm + o.size.heightMm && o.elevationMm < top;
     if (!verticalOverlap) continue;

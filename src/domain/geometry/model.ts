@@ -236,8 +236,8 @@ export function analyzeGeometry(doc: ProjectDocument): GeometryModel {
     issues,
   };
 
-  if (Object.keys(doc.levels).length !== 1)
-    add_('level-count', 'levels', 'MVP cere exact un nivel');
+  if (Object.keys(doc.levels).length < 1)
+    add_('level-count', 'levels', 'Proiectul trebuie să aibă cel puțin un nivel');
   const walls = Object.values(doc.walls);
   if (walls.length > MAX_WALLS_FOR_VALIDATION) {
     add_(
@@ -277,14 +277,14 @@ export function analyzeGeometry(doc: ProjectDocument): GeometryModel {
   const nodes = Object.values(doc.nodes);
   const seenPos = new Map<string, string>();
   for (const nd of nodes) {
-    const k = `${nd.x},${nd.y}`;
+    const k = `${nd.levelId}:${nd.x},${nd.y}`;
     if (seenPos.has(k))
       add_('nodes-coincide', `nodes.${nd.id}`, `nod în aceeași poziție cu ${seenPos.get(k)}`);
     else seenPos.set(k, nd.id);
   }
   if (!structural) return empty;
 
-  // 2) pereți care se încrucișează / noduri pe pereți
+  // 2) pereți care se încrucișează / noduri pe pereți (doar în cadrul aceluiași nivel)
   const seg = (w: (typeof walls)[number]) => ({
     a: doc.nodes[w.startNodeId]!,
     b: doc.nodes[w.endNodeId]!,
@@ -294,6 +294,7 @@ export function analyzeGeometry(doc: ProjectDocument): GeometryModel {
     const si = seg(wi);
     for (let j = i + 1; j < walls.length; j++) {
       const wj = walls[j]!;
+      if (wi.levelId !== wj.levelId) continue;
       const sj = seg(wj);
       const share = [wi.startNodeId, wi.endNodeId].some(
         (id) => id === wj.startNodeId || id === wj.endNodeId,
@@ -303,6 +304,7 @@ export function analyzeGeometry(doc: ProjectDocument): GeometryModel {
         add_('wall-crossing', `walls.${wi.id}`, `se încrucișează cu ${wj.id} fără nod comun`);
     }
     for (const nd of nodes) {
+      if (nd.levelId !== wi.levelId) continue;
       if (nd.id === wi.startNodeId || nd.id === wi.endNodeId) continue;
       if (distToSegment(nd, si.a, si.b) < 1)
         add_('node-on-wall', `nodes.${nd.id}`, `nodul stă pe peretele ${wi.id} fără să-l împartă`);

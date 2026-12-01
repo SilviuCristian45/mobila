@@ -10,6 +10,8 @@ export const PRINTABLE_SHORTCUTS: ReadonlySet<string> = new Set([
   'W',
   'v',
   'V',
+  'm',
+  'M',
   'r',
   'R',
   '0',

@@ -151,14 +151,17 @@ function addRoomFromAxes(
   t: number,
   name: string | undefined,
   genId: IdGenerator,
+  targetLevelId?: string,
 ): Result<{ doc: ProjectDocument; roomId: string }> {
-  const levelId = Object.keys(doc.levels)[0];
+  const levelId =
+    targetLevelId && doc.levels[targetLevelId] ? targetLevelId : Object.keys(doc.levels)[0];
   if (!levelId) return { ok: false, error: 'Proiectul nu are niciun nivel.' };
-  // fără suprapuneri: geometria prinde pereții care se taie, dar nu o cameră cuprinsă într-alta sau una peste alta cu un
-  // singur perete comun
+  // fără suprapuneri pe același nivel
   const overlap = 'Camera ar suprapune o cameră sau alte elemente existente.';
-  for (const room of analyzeGeometry(doc).rooms.values())
+  for (const room of analyzeGeometry(doc).rooms.values()) {
+    if (doc.rooms[room.roomId]?.levelId !== levelId) continue;
     if (axes.some((p) => pointInPolygon(p, room.polygon))) return { ok: false, error: overlap };
+  }
   for (const n of Object.values(doc.nodes))
     if (n.levelId === levelId && pointInPolygon(n, axes) && !onBoundary(n, axes))
       return { ok: false, error: overlap };
@@ -225,7 +228,7 @@ function addRoomFromAxes(
       startNodeId: u,
       endNodeId: v,
       thicknessMm: t,
-      heightMm: next.settings.defaultWallHeightMm,
+      heightMm: next.levels[levelId]?.ceilingHeightMm ?? next.settings.defaultWallHeightMm,
       baseOffsetMm: 0,
     };
   }
@@ -258,7 +261,7 @@ export function addRectRoomShared(
     spec.anchor,
   );
   if (!axes.ok) return axes;
-  return addRoomFromAxes(doc, axes.value, t, spec.name, genId);
+  return addRoomFromAxes(doc, axes.value, t, spec.name, genId, spec.levelId);
 }
 
 /**
@@ -267,11 +270,11 @@ export function addRectRoomShared(
  */
 export function addPolyRoomShared(
   doc: ProjectDocument,
-  spec: { interior: readonly Pt[]; thicknessMm?: number; name?: string },
+  spec: { interior: readonly Pt[]; thicknessMm?: number; name?: string; levelId?: string },
   genId: IdGenerator,
 ): Result<{ doc: ProjectDocument; roomId: string }> {
   const t = spec.thicknessMm ?? doc.settings.defaultWallThicknessMm;
   const axes = axesFromInteriorPolygon(spec.interior, t);
   if (!axes.ok) return axes;
-  return addRoomFromAxes(doc, axes.value, t, spec.name, genId);
+  return addRoomFromAxes(doc, axes.value, t, spec.name, genId, spec.levelId);
 }

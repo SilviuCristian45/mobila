@@ -1,8 +1,17 @@
 'use client';
 
-import { Suspense, lazy, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  Suspense,
+  lazy,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import {
   InvalidDocumentError,
+  sortedLevels,
   updateObject,
   type FinishTarget,
   type ObjectPatch,
@@ -19,11 +28,14 @@ import { Alert, Spinner } from '@/ui/feedback';
 import {
   IconCatalog,
   IconCutaway,
+  IconDownload,
+  IconEye,
   IconFit,
   IconFocus,
   IconMaterials,
   IconPanelRight,
   IconRotateCcw,
+  IconSunMoon,
 } from '@/ui/icons';
 import { Export3DLoadingOverlay, Export3DMenu, type ExportMenuOptions } from './Export3DMenu';
 import type { Export3DFormat, Export3DStage } from './export3d';
@@ -115,6 +127,15 @@ export function Viewer3D({
   const [resetNonce, setResetNonce] = useState(0);
   const [preset, setPreset] = useState<'perspective' | 'top'>('perspective');
   const [cutaway, setCutaway] = useState(false);
+  const [levelFilter, setLevelFilter] = useState<string | null>(null);
+  const [sunHour, setSunHour] = useState(13);
+  const [northDeg, setNorthDeg] = useState(0);
+  const [shadows, setShadows] = useState(true);
+  const [sunOpen, setSunOpen] = useState(false);
+  const [walkthrough, setWalkthrough] = useState(false);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const levels = useMemo(() => sortedLevels(doc), [doc]);
+  const activeLevelFilter = levelFilter && doc.levels[levelFilter] ? levelFilter : null;
   const [focusNonce, setFocusNonce] = useState(0);
   const [contextLost, setContextLost] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
@@ -166,6 +187,31 @@ export function Viewer3D({
         .length
     : 0;
   const controlsOff = !result.ok || empty || webgl !== 'ok';
+
+  const handleSnapshotPng = () => {
+    const srcCanvas = viewportRef.current?.querySelector('canvas');
+    if (!srcCanvas) return;
+    const out = document.createElement('canvas');
+    out.width = srcCanvas.width || 1280;
+    out.height = srcCanvas.height || 720;
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(srcCanvas, 0, 0, out.width, out.height);
+    // Watermark discret în colțul din dreapta-jos
+    const pad = Math.round(out.width * 0.015);
+    const label = `${doc.name} · RoomCraft 3D (${Math.floor(sunHour)}:00)`;
+    ctx.font = `600 ${Math.max(13, Math.round(out.width * 0.014))}px system-ui, sans-serif`;
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = 'rgba(24, 24, 27, 0.65)';
+    ctx.fillRect(out.width - tw - pad * 2.2, out.height - 34 - pad, tw + pad * 1.4, 28);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label, out.width - tw - pad * 1.5, out.height - 15 - pad);
+    out.toBlob((blob) => {
+      if (!blob) return;
+      const safe = doc.name.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'proiect';
+      downloadBlob(`${safe}-3d.png`, blob);
+    }, 'image/png');
+  };
 
   const handleExport = async (opts: ExportMenuOptions) => {
     if (!result.ok || empty) return;
@@ -239,6 +285,7 @@ export function Viewer3D({
         data-testid="viewer-3d"
       >
         <div
+          ref={viewportRef}
           className="relative h-full min-h-80 flex-1 overflow-hidden bg-stone-100"
           data-testid="viewer3d-box"
           data-walls={stats?.walls ?? ''}
@@ -279,6 +326,22 @@ export function Viewer3D({
                 <IconFit size={13} />
                 De sus
               </Button>
+              {levels.length > 1 ? (
+                <select
+                  aria-label="Filtru nivel 3D"
+                  value={activeLevelFilter ?? ''}
+                  onChange={(e) => setLevelFilter(e.target.value || null)}
+                  data-testid="viewer3d-level-filter"
+                  className="h-6 rounded-full border border-stone-200 bg-surface-subtle px-2 text-[11px] font-medium text-stone-700"
+                >
+                  <option value="">Toate etajele ({levels.length})</option>
+                  {levels.map((lvl) => (
+                    <option key={lvl.id} value={lvl.id}>
+                      {lvl.name}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
               <Button
                 variant={cutaway ? 'primary' : 'ghost'}
                 size="xs"
@@ -303,6 +366,124 @@ export function Viewer3D({
               >
                 <IconFocus size={13} />
                 Centrează pe selecție
+              </Button>
+              <Button
+                variant={walkthrough ? 'primary' : 'ghost'}
+                size="xs"
+                className="rounded-full"
+                aria-pressed={walkthrough}
+                onClick={() => setWalkthrough((v) => !v)}
+                disabled={controlsOff}
+                title="Mod plimbare la nivelul ochilor (W/A/S/D + tragere mouse)"
+                data-testid="viewer3d-walkthrough"
+              >
+                <IconEye size={13} />
+                Plimbare
+              </Button>
+              <div className="relative">
+                <Button
+                  variant={sunOpen || sunHour >= 20.5 || sunHour < 6 ? 'primary' : 'ghost'}
+                  size="xs"
+                  className="rounded-full"
+                  aria-expanded={sunOpen}
+                  onClick={() => setSunOpen((v) => !v)}
+                  disabled={controlsOff}
+                  title="Simulare solară, umbre și mod Zi/Noapte"
+                  data-testid="viewer3d-sun-toggle"
+                >
+                  <IconSunMoon size={13} />
+                  {sunHour >= 20.5 || sunHour < 6 ? 'Noapte' : `${Math.floor(sunHour)}:00`}
+                </Button>
+                {sunOpen ? (
+                  <div
+                    className="absolute right-0 mt-1.5 w-60 space-y-2 rounded-2xl border border-stone-200 bg-surface/98 p-3 text-xs shadow-xl backdrop-blur-md"
+                    data-testid="viewer3d-sun-popover"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-stone-800">Soare & Lumină</span>
+                      <span className="tabular-nums text-stone-500">
+                        {String(Math.floor(sunHour)).padStart(2, '0')}:
+                        {sunHour % 1 >= 0.5 ? '30' : '00'}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={6}
+                      max={22}
+                      step={0.5}
+                      value={sunHour}
+                      onChange={(e) => setSunHour(Number(e.target.value))}
+                      aria-label="Ora simulării solare"
+                      data-testid="viewer3d-sun-hour"
+                      className="w-full accent-teal-700"
+                    />
+                    <div className="grid grid-cols-3 gap-1">
+                      {[
+                        { label: 'Zi', hour: 13 },
+                        { label: 'Apus', hour: 19 },
+                        { label: 'Noapte', hour: 22 },
+                      ].map((p) => (
+                        <button
+                          key={p.label}
+                          type="button"
+                          onClick={() => setSunHour(p.hour)}
+                          className={`rounded-lg border px-2 py-1 text-[11px] font-medium ${
+                            Math.abs(sunHour - p.hour) < 0.6
+                              ? 'border-teal-600 bg-teal-50 text-teal-900'
+                              : 'border-stone-200 text-stone-700 hover:bg-stone-100'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-stone-600">Orientare Nord</span>
+                      <div className="flex gap-1">
+                        {[
+                          { label: 'N', deg: 0 },
+                          { label: 'E', deg: 90 },
+                          { label: 'S', deg: 180 },
+                          { label: 'V', deg: 270 },
+                        ].map((o) => (
+                          <button
+                            key={o.label}
+                            type="button"
+                            onClick={() => setNorthDeg(o.deg)}
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              northDeg === o.deg
+                                ? 'bg-teal-700 text-white'
+                                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                            }`}
+                          >
+                            {o.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <label className="flex cursor-pointer items-center justify-between text-[11px] text-stone-700">
+                      <span>Umbre dinamice</span>
+                      <input
+                        type="checkbox"
+                        checked={shadows}
+                        onChange={(e) => setShadows(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-teal-700"
+                      />
+                    </label>
+                  </div>
+                ) : null}
+              </div>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="rounded-full"
+                onClick={handleSnapshotPng}
+                disabled={controlsOff}
+                title="Salvează o fotografie PNG HD a vederii curente 3D"
+                data-testid="viewer3d-snapshot"
+              >
+                <IconDownload size={13} />
+                Poză PNG
               </Button>
               <span className="mx-0.5 h-4 w-px bg-stone-200" aria-hidden="true" />
               <Export3DMenu
@@ -380,6 +561,11 @@ export function Viewer3D({
                     resetNonce={resetNonce}
                     preset={preset}
                     cutaway={cutaway}
+                    levelFilter={activeLevelFilter}
+                    sunHour={sunHour}
+                    northDeg={northDeg}
+                    shadows={shadows}
+                    walkthrough={walkthrough}
                     focusNonce={focusNonce}
                     onContextLost={() => setContextLost(true)}
                     onContextRestored={() => setContextLost(false)}

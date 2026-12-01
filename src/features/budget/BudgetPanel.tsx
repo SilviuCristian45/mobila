@@ -8,6 +8,7 @@ import {
   UNIT_LABELS_RO,
   addManualLine,
   budgetToCsv,
+  groupBudgetByStages,
   removeManualLine,
   roomLabel,
   setBudgetSettings,
@@ -263,6 +264,42 @@ export function BudgetPanel({
             </p>
           </div>
         </dl>
+      ) : null}
+
+      {/* Deviz grupat pe etape de șantier */}
+      {result.ok && result.lines.length > 0 ? (
+        <details
+          className="rounded-2xl border border-stone-200 bg-surface p-3.5"
+          data-testid="budget-stages"
+        >
+          <summary className="cursor-pointer text-xs font-semibold text-stone-800">
+            Sumar pe etape de șantier (Fundație → Acoperiș & Tâmplărie → Instalații → Finisaje →
+            Mobilier)
+          </summary>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+            {groupBudgetByStages(doc, result.lines).map((st) => {
+              const pct =
+                result.summary.subtotal.grossMinor > 0
+                  ? Math.round((st.grossMinor / result.summary.subtotal.grossMinor) * 100)
+                  : 0;
+              return (
+                <div
+                  key={st.stage}
+                  data-testid={`budget-stage-${st.stage}`}
+                  className="rounded-xl border border-stone-200/80 bg-surface-subtle p-2.5"
+                >
+                  <p className="text-[11px] font-semibold text-stone-800">{st.label}</p>
+                  <p className="mt-1 text-sm font-bold tabular-nums text-stone-950">
+                    {formatMoney(st.grossMinor, currency)}
+                  </p>
+                  <p className="text-[10px] tabular-nums text-stone-500">
+                    {st.lines.length} {st.lines.length === 1 ? 'poziție' : 'poziții'} · {pct}%
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </details>
       ) : null}
 
       {/* Setări buget colapsabile */}

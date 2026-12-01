@@ -16,9 +16,10 @@ import type { CustomAssembly, ObjectFinishSlot, ProjectDocument } from '../schem
 export interface Prism {
   id: string;
   wallId: string;
+  levelId: string;
   /** Contur în plan (mm, Y în jos). */
   polygon: Pt[];
-  /** Cota de jos / de sus, mm. */
+  /** Cota de jos / de sus (în lume, mm — include elevația nivelului). */
   y0: number;
   y1: number;
   /** Cheile aspectului (în `SceneDescription.looks`) pe fața stângă/dreaptă a peretelui; `null` = finisajul implicit. */
@@ -28,6 +29,9 @@ export interface Prism {
 export interface FloorDesc {
   id: string;
   roomId: string;
+  levelId: string;
+  /** Cota podelei (elevația nivelului, mm). */
+  elevationMm: number;
   polygon: Pt[];
   /** Culoarea de bază rezolvată (finisaj sau `#dddddd`). */
   colorHex: string;
@@ -36,6 +40,7 @@ export interface FloorDesc {
 }
 export interface BoxDesc {
   id: string;
+  levelId: string;
   /** Centru în metri, spațiu 3D (X, Y sus, Z). */
   center: [number, number, number];
   /** Lățime (X local), înălțime (Y), adâncime (Z local), în metri. */
@@ -96,6 +101,7 @@ export function wallPrisms(
   looks: Map<string, SurfaceLook> = new Map(),
 ): Prism[] {
   const wall = fp.frame.wall;
+  const levelElev = doc.levels[wall.levelId]?.elevationMm ?? 0;
   // finisajele fețelor: benzi de înălțime pe stânga/dreapta; prismele se taie la marginile benzilor
   const bands = Object.values(doc.finishAssignments)
     .filter((a) => a.target.kind === 'wallSide' && a.target.wallId === wall.id)
@@ -124,9 +130,10 @@ export function wallPrisms(
       out.push({
         id: `${wall.id}#${n++}`,
         wallId: wall.id,
+        levelId: wall.levelId,
         polygon: piecePolygon(fp, sa, sb),
-        y0: ys[i]!,
-        y1: ys[i + 1]!,
+        y0: levelElev + ys[i]!,
+        y1: levelElev + ys[i + 1]!,
         left: keyAt('left', ys[i]!, ys[i + 1]!),
         right: keyAt('right', ys[i]!, ys[i + 1]!),
       });
@@ -161,6 +168,7 @@ export function buildScene(doc: ProjectDocument, geometry?: GeometryModel): Scen
       .filter((a) => a.target.kind === 'roomFloor' && a.target.roomId === roomId)
       .sort((a, b) => a.id.localeCompare(b.id))[0];
   const floors: FloorDesc[] = [...model.rooms.keys()].sort().map((roomId) => {
+    const room = doc.rooms[roomId]!;
     const a = floorAssignment(roomId);
     const finish = a ? doc.catalogSnapshot.finishes[a.finishId] : undefined;
     const look = finish ? resolveLook(finish, a?.look) : null;
@@ -168,6 +176,8 @@ export function buildScene(doc: ProjectDocument, geometry?: GeometryModel): Scen
     return {
       id: `floor:${roomId}`,
       roomId,
+      levelId: room.levelId,
+      elevationMm: doc.levels[room.levelId]?.elevationMm ?? 0,
       polygon: model.rooms.get(roomId)!.polygon,
       colorHex: look?.baseColorHex ?? '#dddddd',
       look: look?.key ?? null,
@@ -179,6 +189,7 @@ export function buildScene(doc: ProjectDocument, geometry?: GeometryModel): Scen
     .map((id) => {
       const o = doc.objects[id]!;
       const item = doc.catalogSnapshot.items[o.catalogItemId];
+      const levelElev = doc.levels[o.levelId]?.elevationMm ?? 0;
       const [x, , z] = toWorld(o.position);
       const slots: BoxDesc['slots'] = {};
       for (const a of Object.values(doc.finishAssignments)) {
@@ -191,7 +202,8 @@ export function buildScene(doc: ProjectDocument, geometry?: GeometryModel): Scen
       }
       return {
         id,
-        center: [x, (o.elevationMm + o.size.heightMm / 2) / 1000, z],
+        levelId: o.levelId,
+        center: [x, (levelElev + o.elevationMm + o.size.heightMm / 2) / 1000, z],
         size: [o.size.widthMm / 1000, o.size.heightMm / 1000, o.size.depthMm / 1000],
         rotationY: planRotationToThree(o.rotationDeg),
         params: { ...o.params },

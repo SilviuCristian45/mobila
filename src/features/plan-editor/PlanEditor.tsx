@@ -2,17 +2,24 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  addLevel,
   addOpening,
   addRectRoom,
   addWall,
+  analyzeMepNetworks,
+  classifyObjectLayer,
   footprintOfObject,
   moveNode,
   moveObjects,
   moveRoom,
   moveRoomEdge,
+  removeLevel,
   resizeRoomSide,
+  sortedLevels,
+  syncMepRoutesToBudget,
   updateObject,
   updateOpening,
+  type ObjectLayer,
   type OpeningType,
   type ProjectDocument,
   type Pt,
@@ -36,16 +43,28 @@ import {
   IconX,
 } from '@/ui/icons';
 import { ElementList } from './ElementList';
-import { PlanCanvas } from './PlanCanvas';
+import { ExportSheetControl } from './ExportSheetControl';
+import { MepLayersControl } from './MepLayersControl';
+import { PlanCanvas, type PlanUnderlay } from './PlanCanvas';
 import { PlanHint } from './PlanHint';
 import { PlanToolbar, type LeftDrawerTab } from './PlanToolbar';
 import { PropertiesPanel, type RunEdit } from './PropertiesPanel';
 import { RoomList } from './RoomList';
 import { RoomPalette } from './RoomPalette';
+import { UnderlayControl } from './UnderlayControl';
 import { DEFAULT_SIZE, defaultGenId, exists, type Confirm, type Gesture } from './editorSupport';
 import { STATUS_TONE_CLASS, selectionAnnouncement, sessionStatusLine } from './planStatus';
 import { orient } from './roomPresets';
-import type { Drag, Notice, RoomPreset, Selection, SelectionKind, Tool, WallDraft } from './types';
+import type {
+  Drag,
+  MeasureDraft,
+  Notice,
+  RoomPreset,
+  Selection,
+  SelectionKind,
+  Tool,
+  WallDraft,
+} from './types';
 import { useCanvasHandlers } from './useCanvasHandlers';
 import { usePlacement } from './usePlacement';
 import { usePlanKeyboard } from './usePlanKeyboard';
@@ -71,6 +90,8 @@ export function PlanEditor({
   leftDrawerContent,
   leftDrawerRef,
   scope = 'interior',
+  activeLevelId: activeLevelIdProp,
+  onActiveLevelChange,
 }: {
   session: ProjectSession;
   state: SessionState;
@@ -91,8 +112,42 @@ export function PlanEditor({
   leftDrawerRef?: (el: HTMLDivElement | null) => void;
   /** Modul de lucru al paletei: camere interioare sau zone exterioare. */
   scope?: 'interior' | 'exterior';
+  /** Nivelul activ în editorul multi-etaj (opțional; implicit primul nivel). */
+  activeLevelId?: string;
+  onActiveLevelChange?: (levelId: string) => void;
 }) {
   const { doc } = state;
+  const levels = useMemo(() => sortedLevels(doc), [doc]);
+  const [localLevelId, setLocalLevelId] = useState<string>(() => levels[0]?.id ?? 'L1');
+  const requestedLevelId = activeLevelIdProp ?? localLevelId;
+  const activeLevelId = doc.levels[requestedLevelId]
+    ? requestedLevelId
+    : (levels[0]?.id ?? 'L1');
+  const selectLevel = useCallback(
+    (id: string) => {
+      setLocalLevelId(id);
+      onActiveLevelChange?.(id);
+    },
+    [onActiveLevelChange],
+  );
+  const [showOnionSkin, setShowOnionSkin] = useState(true);
+  const [hiddenLayers, setHiddenLayers] = useState<ReadonlySet<ObjectLayer>>(() => new Set());
+  const [showMepRoutes, setShowMepRoutes] = useState(false);
+  const [underlay, setUnderlay] = useState<PlanUnderlay | null>(null);
+  const [measureRaw, setMeasure] = useState<MeasureDraft | null>(null);
+  const toggleLayer = useCallback((layer: ObjectLayer) => {
+    setHiddenLayers((prev) => {
+      const next = new Set(prev);
+      if (next.has(layer)) next.delete(layer);
+      else next.add(layer);
+      return next;
+    });
+  }, []);
+  const ghostLevelId = useMemo(() => {
+    if (!showOnionSkin || levels.length < 2) return null;
+    const idx = levels.findIndex((l) => l.id === activeLevelId);
+    return idx > 0 ? levels[idx - 1]!.id : null;
+  }, [showOnionSkin, levels, activeLevelId]);
   const editable = !state.readOnly && !state.conflict && state.status !== 'closed';
   const fitPoints = (d: ProjectDocument): Pt[] => [
     ...Object.values(d.nodes),
@@ -146,12 +201,14 @@ export function PlanEditor({
     [onSideChange],
   );
 
-  // fără drept de editare nu există unealtă de desenare și nici fir în curs
-  const tool: Tool = editable ? toolRaw : 'select';
+  // fără drept de editare nu există unealtă de desenare și nici fir în curs (rigla rămâne disponibilă)
+  const tool: Tool = !editable && toolRaw === 'wall' ? 'select' : toolRaw;
   const draft = tool === 'wall' ? draftRaw : null;
+  const measure = tool === 'measure' ? measureRaw : null;
   const setTool = useCallback((t: Tool) => {
     setToolRaw(t);
     setDraft(null);
+    if (t !== 'measure') setMeasure(null);
   }, []);
 
   /** Scurtături cu o singură tastă (W, V, R, +, −, 0): comutator (WCAG 2.1.4), memorat în browser. */
@@ -221,6 +278,25 @@ export function PlanEditor({
   }, [doc, drag]);
   const geometry = useMemo(() => selectGeometry(draftDoc), [draftDoc]);
   const issues = geometry.issues;
+  const mepAnalysis = useMemo(() => analyzeMepNetworks(draftDoc, geometry), [draftDoc, geometry]);
+  const visibleObjectIds = useMemo(() => {
+    if (hiddenLayers.size === 0) return null;
+    const out = new Set<string>();
+    for (const o of Object.values(draftDoc.objects)) {
+      const layer = classifyObjectLayer(draftDoc.catalogSnapshot.items[o.catalogItemId]);
+      if (!hiddenLayers.has(layer)) out.add(o.id);
+    }
+    return out;
+  }, [draftDoc, hiddenLayers]);
+  const visibleMepRoutes = useMemo(
+    () =>
+      showMepRoutes
+        ? mepAnalysis.routes.filter(
+            (r) => r.levelId === activeLevelId && !hiddenLayers.has(r.kind),
+          )
+        : [],
+    [showMepRoutes, mepAnalysis.routes, activeLevelId, hiddenLayers],
+  );
 
   // ───────────── vizualizare ─────────────
   const fit = useCallback(() => {
@@ -326,10 +402,12 @@ export function PlanEditor({
   const onAddWall = useCallback(
     (v: { x1: number; y1: number; x2: number; y2: number }): string | null =>
       addAndSelect('Adaugă perete', 'wall', (d) => {
-        const r = addWall(d, { x: v.x1, y: v.y1 }, { x: v.x2, y: v.y2 }, genId);
+        const r = addWall(d, { x: v.x1, y: v.y1 }, { x: v.x2, y: v.y2 }, genId, {
+          levelId: activeLevelId,
+        });
         return r.ok ? { ok: true, value: { doc: r.value.doc, id: r.value.wallId } } : r;
       }),
-    [addAndSelect, genId],
+    [addAndSelect, genId, activeLevelId],
   );
 
   const onAddRoom = useCallback(
@@ -337,13 +415,58 @@ export function PlanEditor({
       addAndSelect('Adaugă cameră', 'room', (d) => {
         const r = addRectRoom(
           d,
-          { widthMm: v.widthMm, depthMm: v.depthMm, anchor: { x: v.x, y: v.y } },
+          {
+            widthMm: v.widthMm,
+            depthMm: v.depthMm,
+            anchor: { x: v.x, y: v.y },
+            levelId: activeLevelId,
+          },
           genId,
         );
         return r.ok ? { ok: true, value: { doc: r.value.doc, id: r.value.roomId } } : r;
       }),
-    [addAndSelect, genId],
+    [addAndSelect, genId, activeLevelId],
   );
+
+  const handleAddFloor = (kind: 'upper' | 'basement') => {
+    let createdLevelId: string | null = null;
+    const ok = runNotice(kind === 'basement' ? 'Adaugă subsol' : 'Adaugă etaj', (d) => {
+      const ordered = sortedLevels(d);
+      const lowest = ordered[0];
+      const upperCount = ordered.filter((l) => l.elevationMm > 0).length;
+      const spec =
+        kind === 'basement'
+          ? {
+              name: 'Subsol',
+              elevationMm: (lowest ? lowest.elevationMm : 0) - 2700,
+              ceilingHeightMm: 2500,
+            }
+          : {
+              name: upperCount === 0 ? 'Etaj 1' : `Etaj ${upperCount + 1}`,
+              ceilingHeightMm: d.settings.defaultWallHeightMm,
+            };
+      const r = addLevel(d, spec, genId);
+      if (!r.ok) return r;
+      createdLevelId = r.value.levelId;
+      return { ok: true, value: r.value.doc };
+    });
+    if (ok && createdLevelId) {
+      selectLevel(createdLevelId);
+      setSelection(null);
+      onSelectObject?.(null);
+    }
+  };
+
+  const handleDeleteActiveLevel = () => {
+    if (levels.length <= 1) return;
+    const fallback = levels.find((l) => l.id !== activeLevelId)?.id;
+    const ok = runNotice('Șterge nivelul', (d) => removeLevel(d, activeLevelId));
+    if (ok && fallback) {
+      selectLevel(fallback);
+      setSelection(null);
+      onSelectObject?.(null);
+    }
+  };
 
   const focusRoom = useCallback(
     (roomId: string) => {
@@ -367,6 +490,7 @@ export function PlanEditor({
   // ───────────── plasarea unei camere din paletă ─────────────
   const { ghost, dropGhost, startPlacing, placeCentered } = usePlacement({
     doc,
+    activeLevelId,
     view,
     size,
     editable,
@@ -415,12 +539,15 @@ export function PlanEditor({
     autoFit,
     grid,
     doc,
+    activeLevelId,
     session,
     genId,
     editable,
     tool,
     draft,
     setDraft,
+    measure,
+    setMeasure,
     setNotice,
     runNotice,
     selection,
@@ -680,22 +807,138 @@ export function PlanEditor({
               drag={drag}
               draft={draft}
               ghost={ghost}
+              activeLevelId={activeLevelId}
+              ghostLevelId={ghostLevelId}
+              visibleObjectIds={visibleObjectIds}
+              mepRoutes={visibleMepRoutes}
+              underlay={underlay}
+              measureLine={measure ? { a: measure.a, b: measure.b } : null}
               handlers={handlers}
             />
 
-            {/* Floating Top-Right Inspector Toggle (când inspectorul e ascuns) */}
-            {!inspectorOpen ? (
-              <button
-                type="button"
-                onClick={() => setInspectorOpen(true)}
-                aria-label="Arată inspectorul de proprietăți"
-                title="Arată inspectorul de proprietăți"
-                className="absolute top-3 right-3 z-10 inline-flex h-8 items-center gap-1.5 rounded-full border border-stone-200/90 bg-surface/92 px-3 text-xs font-medium text-stone-700 shadow-sm backdrop-blur-md hover:bg-surface hover:text-stone-950"
-              >
-                <IconPanelRight size={14} />
-                Inspector
-              </button>
-            ) : null}
+            {/* Floating Top-Right Controls: Schiță fundal + Export Planșă 2D + Straturi/Instalații + Inspector toggle */}
+            <div className="pointer-events-none absolute top-3 right-3 z-20 flex flex-wrap items-center justify-end gap-1.5">
+              <UnderlayControl underlay={underlay} onChange={setUnderlay} />
+              <ExportSheetControl doc={draftDoc} geometry={geometry} levelId={activeLevelId} />
+              <MepLayersControl
+                hiddenLayers={hiddenLayers}
+                onToggleLayer={toggleLayer}
+                showRoutes={showMepRoutes}
+                onToggleRoutes={() => setShowMepRoutes((v) => !v)}
+                analysis={mepAnalysis}
+                editable={editable}
+                onSyncBudget={() => {
+                  const ok = runNotice('Sincronizează trasee instalații în Buget', (d) => ({
+                    ok: true,
+                    value: syncMepRoutesToBudget(d, selectGeometry(d)).doc,
+                  }));
+                  if (ok) {
+                    setNotice({
+                      tone: 'info',
+                      text: 'Traseele de instalații (ml) au fost sincronizate în Buget.',
+                    });
+                  }
+                }}
+              />
+              {!inspectorOpen ? (
+                <button
+                  type="button"
+                  onClick={() => setInspectorOpen(true)}
+                  aria-label="Arată inspectorul de proprietăți"
+                  title="Arată inspectorul de proprietăți"
+                  className="pointer-events-auto inline-flex h-7 items-center gap-1.5 rounded-full border border-stone-200/90 bg-surface/92 px-2.5 text-[11px] font-medium text-stone-700 shadow-sm backdrop-blur-md hover:bg-surface hover:text-stone-950"
+                >
+                  <IconPanelRight size={13} />
+                  Inspector
+                </button>
+              ) : null}
+            </div>
+
+            {/* Floating Top-Left Multi-Level Selector Pill (Parter / Etaj / Subsol + Onion-Skin) */}
+            <div
+              className="pointer-events-auto absolute top-3 left-3 z-10 flex flex-wrap items-center gap-1 rounded-full border border-stone-200/90 bg-surface/92 px-2 py-1 text-[11px] shadow-sm backdrop-blur-md"
+              role="group"
+              aria-label="Niveluri clădire"
+              data-testid="level-bar"
+            >
+              {levels.map((lvl) => {
+                const active = lvl.id === activeLevelId;
+                return (
+                  <button
+                    key={lvl.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      selectLevel(lvl.id);
+                      setSelection(null);
+                      onSelectObject?.(null);
+                    }}
+                    data-testid={`level-btn-${lvl.id}`}
+                    className={`rounded-full px-2.5 py-0.5 font-medium transition-colors ${
+                      active
+                        ? 'bg-teal-700 text-white shadow-2xs'
+                        : 'text-stone-700 hover:bg-stone-100'
+                    }`}
+                  >
+                    {lvl.name}
+                  </button>
+                );
+              })}
+              {editable ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleAddFloor('upper')}
+                    title="Adaugă etaj nou deasupra"
+                    data-testid="level-add-upper"
+                    className="inline-flex items-center gap-0.5 rounded-full border border-stone-200 bg-surface-subtle px-2 py-0.5 font-medium text-stone-700 hover:bg-stone-100"
+                  >
+                    <IconPlus size={11} />
+                    Etaj
+                  </button>
+                  {!levels.some((l) => l.elevationMm < 0) ? (
+                    <button
+                      type="button"
+                      onClick={() => handleAddFloor('basement')}
+                      title="Adaugă subsol"
+                      data-testid="level-add-basement"
+                      className="inline-flex items-center gap-0.5 rounded-full border border-stone-200 bg-surface-subtle px-2 py-0.5 font-medium text-stone-700 hover:bg-stone-100"
+                    >
+                      <IconPlus size={11} />
+                      Subsol
+                    </button>
+                  ) : null}
+                  {levels.length > 1 ? (
+                    <button
+                      type="button"
+                      onClick={handleDeleteActiveLevel}
+                      aria-label="Șterge nivelul activ"
+                      title="Șterge nivelul activ"
+                      data-testid="level-delete"
+                      className="rounded-full p-1 text-stone-500 hover:bg-red-50 hover:text-red-700"
+                    >
+                      <IconTrash size={11} />
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+              {levels.length > 1 && levels.findIndex((l) => l.id === activeLevelId) > 0 ? (
+                <button
+                  type="button"
+                  aria-pressed={showOnionSkin}
+                  onClick={() => setShowOnionSkin((v) => !v)}
+                  title="Afișează conturul semi-transparent al nivelului inferior"
+                  data-testid="level-onion-toggle"
+                  className={`rounded-full px-2 py-0.5 font-medium ${
+                    showOnionSkin
+                      ? 'bg-amber-100 text-amber-900'
+                      : 'text-stone-500 hover:bg-stone-100'
+                  }`}
+                >
+                  Fantomă jos
+                </button>
+              ) : null}
+            </div>
 
             {/* Floating Top-Center Contextual Action Bar (plasare cameră / selecție multiplă / plan gol) */}
             <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-col items-center gap-2">

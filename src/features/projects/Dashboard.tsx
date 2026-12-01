@@ -25,6 +25,7 @@ import { ThemeToggle } from '@/ui/ThemeToggle';
 import { ProjectCard } from './ProjectCard';
 import { RecoveryDialog } from './RecoveryDialog';
 import { StorageFooter } from './StorageFooter';
+import { PROJECT_TEMPLATES, exportTemplateJson, type ProjectTemplate } from './templates';
 
 const DEFAULT_NEW_NAME = 'Proiect nou';
 const MAX_NAME = 200;
@@ -211,6 +212,21 @@ function ProjectsView({ runtime }: { runtime: ProjectRuntime }) {
     runtime.navigate(editorHref(r.value.id));
     return null;
   }
+  async function createFromTemplate(tpl: ProjectTemplate): Promise<void> {
+    if (importing) return;
+    setImporting(true);
+    try {
+      const r = await manager.importFile(exportTemplateJson(tpl));
+      if (!r.ok) {
+        setNotice(`Nu s-a putut crea din șablonul „${tpl.name}”.`);
+        return;
+      }
+      void runtime.requestPersistence();
+      runtime.navigate(editorHref(r.value.id));
+    } finally {
+      setImporting(false);
+    }
+  }
   async function rename(project: ProjectMeta, name: string): Promise<string | null> {
     const r = await manager.rename(project.id, name);
     if (!r.ok) return describeMutationFailure(r.error);
@@ -288,6 +304,35 @@ function ProjectsView({ runtime }: { runtime: ProjectRuntime }) {
           </Button>
         </div>
       </div>
+
+      {/* Șabloane rapide de pornire */}
+      <section aria-label="Șabloane de proiecte" className="mb-6" data-testid="project-templates">
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="text-xs font-semibold tracking-wide text-stone-500 uppercase">
+            Pornește dintr-un șablon gata făcut
+          </h3>
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {PROJECT_TEMPLATES.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              disabled={importing}
+              onClick={() => void createFromTemplate(tpl)}
+              data-testid={`template-${tpl.id}`}
+              className="group flex flex-col items-start gap-1 rounded-xl border border-stone-200 bg-surface p-3 text-left transition-all hover:border-teal-600 hover:shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-60"
+            >
+              <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-800">
+                {tpl.badge}
+              </span>
+              <span className="text-xs font-semibold text-stone-900 group-hover:text-teal-900">
+                {tpl.name}
+              </span>
+              <span className="text-[11px] leading-snug text-stone-500">{tpl.subtitle}</span>
+            </button>
+          ))}
+        </div>
+      </section>
 
       {imports.length > 0 ? (
         <div className="mb-4 space-y-2" data-testid="import-results">

@@ -150,7 +150,7 @@ export function usePlanKeyboard(ctx: PlanKeyboardContext): void {
           gesture.current = null;
           setDrag(null);
         } else if (draft) setDraft(null);
-        else if (tool === 'wall') setTool('select');
+        else if (tool === 'wall' || tool === 'measure') setTool('select');
         else if (selection) setSelection(null);
         else if (selectedObjectId) {
           onSelectObject?.(null);
@@ -186,6 +186,7 @@ export function usePlanKeyboard(ctx: PlanKeyboardContext): void {
       else if (k === '0') fit();
       else if (k === 'v' || k === 'V') setTool('select');
       else if ((k === 'w' || k === 'W') && editable) setTool('wall');
+      else if (k === 'm' || k === 'M') setTool(tool === 'measure' ? 'select' : 'measure');
       else handled = false;
       if (handled) e.preventDefault();
     };

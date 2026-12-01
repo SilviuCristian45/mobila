@@ -11,4 +11,6 @@ export interface NewRectRoom {
   anchor: Pt;
   thicknessMm?: number;
   name?: string;
+  /** Nivelul pe care se creează camera (implicit primul nivel al proiectului). */
+  levelId?: string;
 }

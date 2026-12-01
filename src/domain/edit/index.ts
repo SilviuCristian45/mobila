@@ -56,6 +56,7 @@ export type NodeRef = { nodeId: string } | { x: number; y: number };
 export interface NewWallOptions {
   thicknessMm?: number;
   heightMm?: number;
+  levelId?: string;
 }
 
 /** Adaugă un perete între două capete (noduri existente sau puncte noi). */
@@ -66,10 +67,12 @@ export function addWall(
   genId: IdGenerator,
   options: NewWallOptions = {},
 ): Result<{ doc: ProjectDocument; wallId: string }> {
-  const levelId = levelIdOf(doc);
+  const levelId =
+    options.levelId && doc.levels[options.levelId] ? options.levelId : levelIdOf(doc);
   if (!levelId) return { ok: false, error: 'Proiectul nu are niciun nivel.' };
   const thicknessMm = options.thicknessMm ?? doc.settings.defaultWallThicknessMm;
-  const heightMm = options.heightMm ?? doc.settings.defaultWallHeightMm;
+  const heightMm =
+    options.heightMm ?? doc.levels[levelId]?.ceilingHeightMm ?? doc.settings.defaultWallHeightMm;
   if (!isEvenPos(thicknessMm))
     return { ok: false, error: 'Grosimea trebuie să fie un număr par pozitiv de mm.' };
   if (!isInt(heightMm) || heightMm <= 0)
@@ -85,7 +88,9 @@ export function addWall(
     }
     if (!isInt(ref.x) || !isInt(ref.y))
       return { ok: false, error: 'Coordonatele trebuie să fie numere întregi (mm).' };
-    const existing = Object.values(next.nodes).find((n) => n.x === ref.x && n.y === ref.y);
+    const existing = Object.values(next.nodes).find(
+      (n) => n.levelId === levelId && n.x === ref.x && n.y === ref.y,
+    );
     if (existing) {
       ends.push(existing.id);
       continue;
@@ -349,7 +354,7 @@ export function addRectRoom(
   spec: NewRectRoom,
   genId: IdGenerator,
 ): Result<{ doc: ProjectDocument; roomId: string }> {
-  const levelId = levelIdOf(doc);
+  const levelId = spec.levelId && doc.levels[spec.levelId] ? spec.levelId : levelIdOf(doc);
   if (!levelId) return { ok: false, error: 'Proiectul nu are niciun nivel.' };
   const t = spec.thicknessMm ?? doc.settings.defaultWallThicknessMm;
   const axes = rectAxesFromInterior(
@@ -376,7 +381,7 @@ export function addRectRoom(
       startNodeId: nodeIds[i]!,
       endNodeId: nodeIds[(i + 1) % 4]!,
       thicknessMm: t,
-      heightMm: next.settings.defaultWallHeightMm,
+      heightMm: next.levels[levelId]?.ceilingHeightMm ?? next.settings.defaultWallHeightMm,
       baseOffsetMm: 0,
     };
   }
@@ -763,6 +768,110 @@ export function updatePlanSettings(
   return { ok: true, value: { ...doc, settings: next } };
 }
 
+// ───────────── niveluri (multi-etaj: Subsol, Parter, Etaj, Mansardă) ─────────────
+
+export interface NewLevelSpec {
+  name: string;
+  /** Cota podelei față de 0 (mm). Dacă lipsește, se așază deasupra celui mai înalt nivel + placă de 200 mm. */
+  elevationMm?: number;
+  ceilingHeightMm?: number;
+}
+
+/** Nivelurile proiectului, ordonate crescător după elevație (de jos în sus). */
+export function sortedLevels(doc: ProjectDocument) {
+  return Object.values(doc.levels).sort(
+    (a, b) => a.elevationMm - b.elevationMm || a.id.localeCompare(b.id),
+  );
+}
+
+/** Adaugă un nivel nou (etaj, mansardă sau subsol). */
+export function addLevel(
+  doc: ProjectDocument,
+  spec: NewLevelSpec,
+  genId: IdGenerator,
+): Result<{ doc: ProjectDocument; levelId: string }> {
+  const name = spec.name.trim();
+  if (!name) return { ok: false, error: 'Denumirea nivelului nu poate fi goală.' };
+  const ceilingHeightMm = spec.ceilingHeightMm ?? doc.settings.defaultWallHeightMm;
+  if (!isInt(ceilingHeightMm) || ceilingHeightMm < 1800 || ceilingHeightMm > 8000) {
+    return { ok: false, error: 'Înălțimea nivelului trebuie să fie între 1800 și 8000 mm.' };
+  }
+  const existing = sortedLevels(doc);
+  const top = existing[existing.length - 1];
+  const elevationMm =
+    spec.elevationMm ?? (top ? top.elevationMm + top.ceilingHeightMm + 200 : 0);
+  if (!isInt(elevationMm)) {
+    return { ok: false, error: 'Elevația nivelului trebuie să fie un număr întreg de mm.' };
+  }
+  const next = cloneDocument(doc);
+  const levelId = freshId(genId, (c) => c in next.levels);
+  if (!levelId) return { ok: false, error: 'Nu s-a putut genera un identificator nou.' };
+  next.levels[levelId] = { id: levelId, name, elevationMm, ceilingHeightMm };
+  return { ok: true, value: { doc: next, levelId } };
+}
+
+/** Modifică denumirea, elevația sau înălțimea unui nivel. */
+export function updateLevel(
+  doc: ProjectDocument,
+  levelId: string,
+  patch: Partial<NewLevelSpec>,
+): Result<ProjectDocument> {
+  const lvl = doc.levels[levelId];
+  if (!lvl) return { ok: false, error: 'Nivelul nu mai există.' };
+  const name = patch.name !== undefined ? patch.name.trim() : lvl.name;
+  if (!name) return { ok: false, error: 'Denumirea nivelului nu poate fi goală.' };
+  const elevationMm = patch.elevationMm ?? lvl.elevationMm;
+  const ceilingHeightMm = patch.ceilingHeightMm ?? lvl.ceilingHeightMm;
+  if (!isInt(elevationMm))
+    return { ok: false, error: 'Elevația trebuie să fie un număr întreg de mm.' };
+  if (!isInt(ceilingHeightMm) || ceilingHeightMm < 1800 || ceilingHeightMm > 8000)
+    return { ok: false, error: 'Înălțimea nivelului trebuie să fie între 1800 și 8000 mm.' };
+  const next = cloneDocument(doc);
+  next.levels[levelId] = { id: levelId, name, elevationMm, ceilingHeightMm };
+  return { ok: true, value: next };
+}
+
+/** Șterge un nivel și toate elementele lui (noduri, pereți, goluri, camere, obiecte, finisaje). Nu șterge ultimul nivel. */
+export function removeLevel(doc: ProjectDocument, levelId: string): Result<ProjectDocument> {
+  if (!doc.levels[levelId]) return { ok: false, error: 'Nivelul nu mai există.' };
+  if (Object.keys(doc.levels).length <= 1)
+    return { ok: false, error: 'Proiectul trebuie să păstreze cel puțin un nivel.' };
+  const next = cloneDocument(doc);
+  const delWalls = new Set(
+    Object.values(next.walls)
+      .filter((w) => w.levelId === levelId)
+      .map((w) => w.id),
+  );
+  const delRooms = new Set(
+    Object.values(next.rooms)
+      .filter((r) => r.levelId === levelId)
+      .map((r) => r.id),
+  );
+  const delObjs = new Set(
+    Object.values(next.objects)
+      .filter((o) => o.levelId === levelId)
+      .map((o) => o.id),
+  );
+  for (const n of Object.values(next.nodes)) if (n.levelId === levelId) delete next.nodes[n.id];
+  for (const id of delWalls) delete next.walls[id];
+  for (const o of Object.values(next.openings))
+    if (delWalls.has(o.wallId)) delete next.openings[o.id];
+  for (const id of delRooms) delete next.rooms[id];
+  for (const id of delObjs) delete next.objects[id];
+  for (const a of Object.values(next.finishAssignments)) {
+    if (
+      (a.target.kind === 'roomFloor' && delRooms.has(a.target.roomId)) ||
+      (a.target.kind === 'wallSide' && delWalls.has(a.target.wallId)) ||
+      (a.target.kind === 'objectSlot' && delObjs.has(a.target.objectId))
+    ) {
+      delete next.finishAssignments[a.id];
+    }
+  }
+  delete next.levels[levelId];
+  return { ok: true, value: next };
+}
+
 export * from './shared';
 export { keepObjectsInRooms } from './keepInside';
 export * from './roomEdges';
+export * from './wallCutout';

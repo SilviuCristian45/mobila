@@ -2,7 +2,13 @@ import type { Pt, Room } from '@/domain';
 
 export type SelectionKind = 'node' | 'wall' | 'room' | 'opening';
 export type Selection = { kind: SelectionKind; id: string } | null;
-export type Tool = 'select' | 'wall';
+export type Tool = 'select' | 'wall' | 'measure';
+
+export interface MeasureDraft {
+  a: Pt;
+  b: Pt;
+  locked: boolean;
+}
 
 /** Gest în curs (nu e în document până la final): poziția propusă a unui nod sau a unui gol. */
 export type Drag =

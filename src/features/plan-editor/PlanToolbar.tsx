@@ -7,6 +7,7 @@ import {
   IconMaterials,
   IconPanelLeft,
   IconRooms,
+  IconRuler,
   IconTrash,
   IconWall,
 } from '@/ui/icons';
@@ -81,6 +82,17 @@ export function PlanToolbar({
         className={railBtn(tool === 'wall')}
       >
         <IconWall size={17} />
+      </button>
+      <button
+        type="button"
+        aria-pressed={tool === 'measure'}
+        aria-label="Riglă liberă (M)"
+        title="Măsoară distanța între două puncte (M)"
+        onClick={() => setTool(tool === 'measure' ? 'select' : 'measure')}
+        data-testid="tool-measure"
+        className={railBtn(tool === 'measure')}
+      >
+        <IconRuler size={17} />
       </button>
 
       <span
@@ -192,6 +204,7 @@ export function PlanToolbar({
             {[
               ['V', 'Selectează'],
               ['W', 'Perete nou'],
+              ['M', 'Riglă liberă'],
               ['R / Shift+R', 'Rotește ±90°'],
               ['Del', 'Șterge selecția'],
               ['Ctrl+D', 'Duplică obiecte'],

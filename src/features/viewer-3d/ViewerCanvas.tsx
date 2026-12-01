@@ -1,6 +1,6 @@
 'use client';
 // Canvas-ul R3F. Se încarcă exclusiv pe client (lazy, după montare) — vezi Viewer3D.tsx.
-import { Canvas, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import * as THREE from 'three';
@@ -20,6 +20,7 @@ import { useResolvedTheme, type ResolvedTheme } from '@/lib/theme';
 import { AxisGizmo3D, hasGizmoIntersection, type GizmoDragState } from './AxisGizmo3D';
 import { quantizeGizmoDeltaMm, type GizmoHandle } from './gizmoMath';
 import { MaterialCache } from './materialCache';
+import { computeSunEnvironment, isLightFixtureRecipe } from './sunMath';
 
 const SELECT_COLOR = '#0f766e';
 
@@ -101,6 +102,16 @@ interface Props {
   onMovePreview?: (
     delta: { dx: number; dy: number; dz: number; handle: GizmoHandle } | null,
   ) => void;
+  /** Filtrare pe un singur nivel în clădirile multi-etaj (`null` = toate nivelurile). */
+  levelFilter?: string | null;
+  /** Ora simulării solare (0–24, ex. 13 = prânz, 19 = apus, 22 = noapte). */
+  sunHour?: number;
+  /** Orientarea busolei în grade (0 = Nord sus, 90 = Est, 180 = Sud, 270 = Vest). */
+  northDeg?: number;
+  /** Activează umbrele dinamice în 3D. */
+  shadows?: boolean;
+  /** Mod plimbare la nivelul ochilor (1,65 m) cu W/A/S/D. */
+  walkthrough?: boolean;
   /** Confirmă mutarea finală în mm la eliberarea mouse-ului. */
   onMoveCommit?: (objectId: string, delta: { dx: number; dy: number; dz: number }) => void;
 }
@@ -111,6 +122,68 @@ function applyPose(cam: THREE.PerspectiveCamera, p: CameraPose) {
   cam.far = p.far;
   cam.lookAt(...p.target);
   cam.updateProjectionMatrix();
+}
+
+function WalkthroughMover({
+  active,
+  controls,
+}: {
+  active: boolean;
+  controls: React.RefObject<ComponentRef<typeof OrbitControls> | null>;
+}) {
+  const { invalidate } = useThree();
+  const keys = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!active) {
+      keys.current.clear();
+      return;
+    }
+    const down = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+        keys.current.add(k);
+        invalidate();
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      keys.current.delete(e.key.toLowerCase());
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+    };
+  }, [active, invalidate]);
+
+  useFrame((state, delta) => {
+    if (!active || keys.current.size === 0) return;
+    const speed = Math.min(delta, 0.08) * 3.4;
+    const forward = new THREE.Vector3();
+    state.camera.getWorldDirection(forward);
+    forward.y = 0;
+    if (forward.lengthSq() < 1e-6) forward.set(0, 0, -1);
+    forward.normalize();
+    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+    const move = new THREE.Vector3();
+    if (keys.current.has('w') || keys.current.has('arrowup')) move.addScaledVector(forward, speed);
+    if (keys.current.has('s') || keys.current.has('arrowdown')) move.addScaledVector(forward, -speed);
+    if (keys.current.has('d') || keys.current.has('arrowright')) move.addScaledVector(right, speed);
+    if (keys.current.has('a') || keys.current.has('arrowleft')) move.addScaledVector(right, -speed);
+    if (keys.current.has('e')) move.y += speed * 0.7;
+    if (keys.current.has('q')) move.y -= speed * 0.7;
+    if (move.lengthSq() > 0) {
+      state.camera.position.add(move);
+      state.camera.position.setY(Math.max(0.4, state.camera.position.y));
+      if (controls.current) {
+        controls.current.target.add(move);
+        controls.current.update();
+      }
+      invalidate();
+    }
+  });
+  return null;
 }
 
 function Scene({
@@ -131,6 +204,11 @@ function Scene({
   snapStepMm = 10,
   onMovePreview,
   onMoveCommit,
+  levelFilter = null,
+  sunHour = 13,
+  northDeg = 0,
+  shadows = true,
+  walkthrough = false,
   onGizmoDraggingChange,
   theme,
 }: Props & {
@@ -269,6 +347,63 @@ function Scene({
     () => scene.boxes.some((b) => b.recipe !== null && EXTERIOR_RECIPES.has(b.recipe.id)),
     [scene.boxes],
   );
+  const sun = useMemo(
+    () => computeSunEnvironment(sunHour, northDeg, hasExterior),
+    [sunHour, northDeg, hasExterior],
+  );
+  useEffect(() => invalidate(), [sunHour, northDeg, shadows, walkthrough, levelFilter, invalidate]);
+
+  // Intrare în modul Walk-through: plasează camera la 1,65 m înălțimea ochilor în centrul scenei
+  useEffect(() => {
+    if (!walkthrough || !objects.bounds) return;
+    const b = objects.bounds;
+    const cx = (b.min[0] + b.max[0]) / 2;
+    const cz = (b.min[2] + b.max[2]) / 2;
+    const eyeY = Math.max(b.min[1] + 1.65, 1.65);
+    const cam = camera as THREE.PerspectiveCamera;
+    cam.position.set(cx, eyeY, cz + 0.5);
+    cam.updateProjectionMatrix();
+    if (controls.current) {
+      controls.current.target.set(cx, eyeY, cz);
+      controls.current.update();
+    }
+    invalidate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walkthrough]);
+
+  const fixtureLights = useMemo(() => {
+    if (!sun.isNight) return [];
+    return scene.boxes
+      .filter(
+        (b) =>
+          (!levelFilter || b.levelId === levelFilter) && isLightFixtureRecipe(b.recipe?.id ?? null),
+      )
+      .slice(0, 12)
+      .map((b) => ({
+        id: b.id,
+        pos: [b.center[0], Math.max(0.25, b.center[1] - b.size[1] * 0.35), b.center[2]] as [
+          number,
+          number,
+          number,
+        ],
+      }));
+  }, [sun.isNight, scene.boxes, levelFilter]);
+
+  const sunTarget = useMemo<[number, number, number]>(() => {
+    if (!objects.bounds) return [2, 0, 2];
+    const b = objects.bounds;
+    return [(b.min[0] + b.max[0]) / 2, b.min[1], (b.min[2] + b.max[2]) / 2];
+  }, [objects.bounds]);
+  const sunExtent = useMemo(() => {
+    if (!objects.bounds) return 12;
+    const b = objects.bounds;
+    return Math.max(10, Math.hypot(b.max[0] - b.min[0], b.max[2] - b.min[2]) * 0.85);
+  }, [objects.bounds]);
+  const sunPos: [number, number, number] = [
+    sunTarget[0] + sun.direction[0] * sunExtent * 1.4,
+    sunTarget[1] + Math.max(2, sun.direction[1] * sunExtent * 1.4),
+    sunTarget[2] + sun.direction[2] * sunExtent * 1.4,
+  ];
   const groundPlane = useMemo(() => {
     if (!hasExterior || !objects.bounds) return null;
     const b = objects.bounds;
@@ -336,97 +471,132 @@ function Scene({
     <>
       <color
         attach="background"
-        args={[
-          hasExterior
-            ? theme === 'dark'
-              ? '#17202a'
-              : '#dcebf7'
-            : theme === 'dark'
-              ? '#1c1917'
-              : '#f5f5f4',
-        ]}
+        args={[theme === 'dark' ? sun.backgroundDark : sun.backgroundLight]}
       />
       <hemisphereLight
-        args={[
-          hasExterior ? '#f0f7ff' : '#ffffff',
-          hasExterior ? '#5d7a4f' : '#a8a29e',
-          theme === 'dark' ? 0.9 : 1.1,
-        ]}
+        args={[sun.skyColor, sun.groundColor, theme === 'dark' ? sun.hemiIntensity * 0.85 : sun.hemiIntensity]}
       />
-      <directionalLight position={[6, 10, 4]} intensity={1.6} />
-      <directionalLight position={[-5, 6, -6]} intensity={0.6} />
-      {groundPlane ? (
-        <mesh position={[groundPlane.cx, -0.015, groundPlane.cz]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[groundPlane.w, groundPlane.d]} />
-          <meshStandardMaterial color={theme === 'dark' ? '#2c3e2a' : '#7ba45b'} roughness={0.95} />
-        </mesh>
-      ) : null}
-      {objects.floors.map((f) => (
-        <mesh
-          key={f.id}
-          geometry={f.geometry}
-          material={mats.floors.get(f.id)}
-          rotation={[-Math.PI / 2, 0, 0]}
-          onClick={(e) => {
-            if (e.delta > 4 || gizmoDragging || hasGizmoIntersection(e.intersections)) return;
-            e.stopPropagation();
-            onSelectSurface?.({ kind: 'roomFloor', roomId: f.roomId });
-          }}
+      <directionalLight
+        position={sunPos}
+        intensity={sun.sunIntensity}
+        color={sun.sunColor}
+        castShadow={shadows}
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        shadow-camera-near={0.5}
+        shadow-camera-far={sunExtent * 4}
+        shadow-camera-left={-sunExtent}
+        shadow-camera-right={sunExtent}
+        shadow-camera-top={sunExtent}
+        shadow-camera-bottom={-sunExtent}
+        shadow-bias={-0.0005}
+      />
+      <directionalLight
+        position={[-sunPos[0] * 0.6, Math.max(4, sunPos[1] * 0.5), -sunPos[2] * 0.6]}
+        intensity={sun.isNight ? 0.15 : 0.45}
+      />
+      {fixtureLights.map((fl) => (
+        <pointLight
+          key={`light-${fl.id}`}
+          position={fl.pos}
+          color="#ffe1a8"
+          intensity={2.4}
+          distance={7}
+          decay={2}
         />
       ))}
-      {objects.walls.map((w) => (
-        <group
-          key={w.id}
-          position={[0, w.y, 0]}
+      <WalkthroughMover active={walkthrough} controls={controls} />
+      {groundPlane ? (
+        <mesh
+          position={[groundPlane.cx, -0.015, groundPlane.cz]}
           rotation={[-Math.PI / 2, 0, 0]}
-          scale={[1, 1, cutaway ? CUTAWAY_SCALE : 1]}
+          receiveShadow={shadows}
         >
+          <planeGeometry args={[groundPlane.w, groundPlane.d]} />
+          <meshStandardMaterial
+            color={sun.isNight ? '#1b281c' : theme === 'dark' ? '#2c3e2a' : '#7ba45b'}
+            roughness={0.95}
+          />
+        </mesh>
+      ) : null}
+      {objects.floors
+        .filter((f) => !levelFilter || f.levelId === levelFilter)
+        .map((f) => (
           <mesh
-            geometry={w.geometry}
-            material={mats.walls.get(w.id)}
+            key={f.id}
+            geometry={f.geometry}
+            material={mats.floors.get(f.id)}
+            position={[0, f.y, 0]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            receiveShadow={shadows}
             onClick={(e) => {
               if (e.delta > 4 || gizmoDragging || hasGizmoIntersection(e.intersections)) return;
-              // grupele geometriei: 0 = fața stângă, 1 = dreapta; capetele/sus/jos nu sunt suprafețe finisabile
-              const g = e.face?.materialIndex;
-              if (g !== 0 && g !== 1) return;
               e.stopPropagation();
-              onSelectSurface?.({
-                kind: 'wallSide',
-                wallId: w.wallId,
-                side: g === 0 ? 'left' : 'right',
-              });
+              onSelectSurface?.({ kind: 'roomFloor', roomId: f.roomId });
             }}
           />
-          <lineSegments geometry={w.edges}>
-            <lineBasicMaterial color={EDGE_COLOR} />
-          </lineSegments>
-        </group>
-      ))}
-      {objects.objects.map((o) => {
-        const off = activeDelta && activeDelta.objectId === o.id ? activeDelta : null;
-        const pos: [number, number, number] = off
-          ? [
-              o.position[0] + off.dx / 1000,
-              o.position[1] + off.dy / 1000,
-              o.position[2] + off.dz / 1000,
-            ]
-          : o.position;
-        return (
-          <mesh
-            key={o.id}
-            geometry={o.geometry}
-            position={pos}
-            rotation={[0, o.rotationY, 0]}
-            material={mats.objects.get(o.id)}
-            userData={{ objectId: o.id }}
-            onClick={(e) => {
-              if (e.delta > 4 || gizmoDragging || hasGizmoIntersection(e.intersections)) return; // tragere de cameră/gizmo, nu clic
-              e.stopPropagation();
-              onSelectObject?.(o.id);
-            }}
-          />
-        );
-      })}
+        ))}
+      {objects.walls
+        .filter((w) => !levelFilter || w.levelId === levelFilter)
+        .map((w) => (
+          <group
+            key={w.id}
+            position={[0, w.y, 0]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            scale={[1, 1, cutaway ? CUTAWAY_SCALE : 1]}
+          >
+            <mesh
+              geometry={w.geometry}
+              material={mats.walls.get(w.id)}
+              castShadow={shadows}
+              receiveShadow={shadows}
+              onClick={(e) => {
+                if (e.delta > 4 || gizmoDragging || hasGizmoIntersection(e.intersections)) return;
+                // grupele geometriei: 0 = fața stângă, 1 = dreapta; capetele/sus/jos nu sunt suprafețe finisabile
+                const g = e.face?.materialIndex;
+                if (g !== 0 && g !== 1) return;
+                e.stopPropagation();
+                onSelectSurface?.({
+                  kind: 'wallSide',
+                  wallId: w.wallId,
+                  side: g === 0 ? 'left' : 'right',
+                });
+              }}
+            />
+            <lineSegments geometry={w.edges}>
+              <lineBasicMaterial color={EDGE_COLOR} />
+            </lineSegments>
+          </group>
+        ))}
+      {objects.objects
+        .filter((o) => !levelFilter || o.levelId === levelFilter)
+        .map((o) => {
+          const off = activeDelta && activeDelta.objectId === o.id ? activeDelta : null;
+          const pos: [number, number, number] = off
+            ? [
+                o.position[0] + off.dx / 1000,
+                o.position[1] + off.dy / 1000,
+                o.position[2] + off.dz / 1000,
+              ]
+            : o.position;
+          return (
+            <mesh
+              key={o.id}
+              geometry={o.geometry}
+              position={pos}
+              rotation={[0, o.rotationY, 0]}
+              material={mats.objects.get(o.id)}
+              castShadow={shadows}
+              receiveShadow={shadows}
+              userData={{ objectId: o.id }}
+              onClick={(e) => {
+                if (e.delta > 4 || gizmoDragging || hasGizmoIntersection(e.intersections)) return; // tragere de cameră/gizmo, nu clic
+                e.stopPropagation();
+                onSelectObject?.(o.id);
+              }}
+            />
+          );
+        })}
       {outline ? (
         <lineSegments geometry={outline}>
           <lineBasicMaterial color={SELECT_COLOR} depthTest={false} />
@@ -490,9 +660,10 @@ export default function ViewerCanvas(props: Props) {
 
   return (
     <Canvas
+      shadows={props.shadows !== false}
       frameloop="demand"
       dpr={[1, 1.5]}
-      camera={{ position: [6, 6, 8], fov: FOV }}
+      camera={{ position: [6, 6, 8], fov: FOV, near: 0.05 }}
       gl={{ antialias: true, preserveDrawingBuffer: true }}
       onCreated={({ gl, invalidate }) => {
         // pierderea contextului (memorie video eliberată, driver resetat): `preventDefault` permite refacerea de către browser

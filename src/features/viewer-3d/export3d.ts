@@ -158,6 +158,7 @@ export async function exportProject3D(
           const roomName = doc.rooms[f.roomId]?.name ?? f.roomId;
           const mesh = new THREE.Mesh(f.geometry, surfaceMat(f.look, f.colorHex, 0.85));
           mesh.name = safeNodeName(`Podea_${roomName}`, f.id);
+          mesh.position.y = f.y;
           mesh.rotation.x = -Math.PI / 2;
           floorsGroup.add(mesh);
         }

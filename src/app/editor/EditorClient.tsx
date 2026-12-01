@@ -124,6 +124,11 @@ function Workspace({
   onSwitchMode: (next: Mode) => void;
 }) {
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
+  const [activeLevelId, setActiveLevelId] = useState<string | undefined>(undefined);
+  const resolvedLevelId =
+    activeLevelId && state.doc.levels[activeLevelId]
+      ? activeLevelId
+      : Object.keys(state.doc.levels)[0];
   const [planSelection, setPlanSelection] = useState<PlanSelectionInfo | null>(null);
   const [surface, setSurface] = useState<
     | { kind: 'roomFloor'; roomId: string }
@@ -222,6 +227,7 @@ function Workspace({
         selectedObjectId={selected}
         onSelectObject={selectObject}
         scope={mode === 'exterior' ? 'exterior' : 'all'}
+        activeLevelId={resolvedLevelId}
         browserHost={browserHost}
         onOpenMaterials={() => setSide('materials')}
         onOpenCustomConfigurator={openCustomConfigurator}
@@ -296,6 +302,8 @@ function Workspace({
           leftDrawerContent={leftMaterialsContent}
           leftDrawerRef={setBrowserHost}
           scope={mode === 'exterior' ? 'exterior' : 'interior'}
+          activeLevelId={resolvedLevelId}
+          onActiveLevelChange={setActiveLevelId}
         />
       ) : (
         <Viewer3D

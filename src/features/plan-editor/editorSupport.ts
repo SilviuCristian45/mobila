@@ -105,17 +105,22 @@ export function buildRoom(
   anchor: Pt,
   genId: () => string,
   name?: string,
+  levelId?: string,
 ): Result<{ doc: ProjectDocument; roomId: string }> {
   if (preset.notch) {
     return addPolyRoomShared(
       doc,
-      { interior: roomShape(preset).map((p) => ({ x: p.x + anchor.x, y: p.y + anchor.y })), name },
+      {
+        interior: roomShape(preset).map((p) => ({ x: p.x + anchor.x, y: p.y + anchor.y })),
+        name,
+        levelId,
+      },
       genId,
     );
   }
   return addRectRoomShared(
     doc,
-    { widthMm: preset.widthMm, depthMm: preset.depthMm, anchor, name },
+    { widthMm: preset.widthMm, depthMm: preset.depthMm, anchor, name, levelId },
     genId,
   );
 }

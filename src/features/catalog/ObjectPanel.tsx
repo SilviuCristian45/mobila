@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  openingKindForCatalogItem,
   resolveLook,
   updateObject,
   type ObjectPatch,
@@ -12,7 +13,14 @@ import { optionLabel, paramLabel, type SlotLooks } from '@/catalog';
 import { Button } from '@/ui/Button';
 import { ColorField } from '@/ui/ColorField';
 import { InspectorSection, NumberField, SelectField, TextField } from '@/ui/fields';
-import { IconCopy, IconCustomFurniture, IconMaterials, IconTrash } from '@/ui/icons';
+import {
+  IconCopy,
+  IconCustomFurniture,
+  IconDoor,
+  IconMaterials,
+  IconPlus,
+  IconTrash,
+} from '@/ui/icons';
 import { ItemPreview } from './ItemPreview';
 
 export type RunEdit = (
@@ -64,6 +72,8 @@ export function ObjectPanel({
   run,
   onDuplicate,
   onDelete,
+  onCutWallOpening,
+  onSavePreset,
   onOpenMaterials,
   onOpenCustomConfigurator,
 }: {
@@ -73,6 +83,8 @@ export function ObjectPanel({
   run: RunEdit;
   onDuplicate: () => void;
   onDelete: () => void;
+  onCutWallOpening?: () => void;
+  onSavePreset?: () => void;
   onOpenMaterials?: () => void;
   onOpenCustomConfigurator?: (objectId: string) => void;
 }) {
@@ -121,6 +133,7 @@ export function ObjectPanel({
   const range = (r: { min: number; max: number }) => `${r.min}–${r.max}`;
   const catalogName = item.name.ro;
   const isCustomFurniture = item.category === 'mobila-comanda';
+  const canCutOpening = openingKindForCatalogItem(item) !== null;
 
   return (
     <section
@@ -177,6 +190,33 @@ export function ObjectPanel({
           Șterge
         </Button>
       </div>
+
+      {canCutOpening && onCutWallOpening ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={off}
+          className="w-full border-teal-300 bg-teal-50 text-teal-950 hover:bg-teal-100"
+          onClick={onCutWallOpening}
+          data-testid="object-cut-wall-opening"
+        >
+          <IconDoor size={14} />
+          Decupează gol în perete
+        </Button>
+      ) : null}
+
+      {onSavePreset ? (
+        <Button
+          variant="ghost"
+          size="xs"
+          className="w-full border border-stone-200 bg-surface-subtle text-stone-700 hover:bg-stone-100"
+          onClick={onSavePreset}
+          data-testid="object-save-preset"
+        >
+          <IconPlus size={12} />
+          Salvează în Preseturi
+        </Button>
+      ) : null}
 
       {isCustomFurniture && onOpenCustomConfigurator ? (
         <Button
