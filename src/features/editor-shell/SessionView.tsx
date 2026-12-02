@@ -15,6 +15,7 @@ import { NameDialog } from '@/ui/NameDialog';
 import { ThemeToggle } from '@/ui/ThemeToggle';
 import { AutosaveControl } from './AutosaveControl';
 import { BackupReminder } from './BackupReminder';
+import { CloudBackupControl } from './CloudBackupControl';
 import { SaveIndicator } from './SaveIndicator';
 import { exportBackupFile, SessionBanners } from './SessionBanners';
 
@@ -167,6 +168,7 @@ export function SessionView({
               <IconRedo size={15} />
             </Button>
           </div>
+          <CloudBackupControl session={session} state={state} />
           <Button
             variant="secondary"
             size="sm"

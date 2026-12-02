@@ -22,6 +22,7 @@ import { Alert, Spinner } from '@/ui/feedback';
 import { IconPlan2D, IconPlus, IconUpload } from '@/ui/icons';
 import { NameDialog } from '@/ui/NameDialog';
 import { ThemeToggle } from '@/ui/ThemeToggle';
+import { BackupSyncModal } from './BackupSyncModal';
 import { ProjectCard } from './ProjectCard';
 import { RecoveryDialog } from './RecoveryDialog';
 import { StorageFooter } from './StorageFooter';
@@ -44,9 +45,14 @@ export function Dashboard() {
       <div className="border-b border-stone-200 bg-surface">
         <header className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white shadow-xs">
-              <IconPlan2D size={20} />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={asset('/icon-192.png')}
+              alt=""
+              width={40}
+              height={40}
+              className="h-10 w-10 shrink-0 rounded-xl shadow-xs"
+            />
             <div>
               <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-stone-900 sm:text-2xl">
                 <span>{APP_NAME}</span>
@@ -113,6 +119,7 @@ function ProjectsView({ runtime }: { runtime: ProjectRuntime }) {
   const [imports, setImports] = useState<ImportNotice[]>([]);
   const { state, reload } = useProjectList(manager);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [backupOpen, setBackupOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [rawNotice, setRawNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(
     null,
@@ -296,6 +303,13 @@ function ProjectsView({ runtime }: { runtime: ProjectRuntime }) {
               void importFiles(files);
             }}
           />
+          <Button
+            onClick={() => setBackupOpen(true)}
+            title="Backup & restaurare în Google Drive sau într-un folder local"
+            data-testid="open-backup-sync"
+          >
+            Backup Cloud / Folder
+          </Button>
           <Button
             onClick={() => fileInput.current?.click()}
             disabled={importing}
@@ -504,6 +518,14 @@ function ProjectsView({ runtime }: { runtime: ProjectRuntime }) {
             reload();
           }}
           onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {backupOpen ? (
+        <BackupSyncModal
+          manager={manager}
+          projects={state.phase === 'ready' ? state.projects : []}
+          onImported={() => reload()}
+          onClose={() => setBackupOpen(false)}
         />
       ) : null}
     </div>

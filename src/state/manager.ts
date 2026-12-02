@@ -1,6 +1,12 @@
 // Gestionarul de proiecte: listare, creare, deschidere (cu blocare între taburi), redenumire, ștergere, import.
 // Independent de React; dependențele (depozit, blocări, ceas, generator de ID-uri) sunt injectate.
-import { createEmptyProject, importProject, type ImportStage, type IntegrityIssue } from '@/domain';
+import {
+  createEmptyProject,
+  exportProject,
+  importProject,
+  type ImportStage,
+  type IntegrityIssue,
+} from '@/domain';
 import { RevisionConflictError, StorageError, toStorageFailure } from '@/persistence/errors';
 import type {
   LoadFailure,
@@ -75,6 +81,11 @@ export interface ProjectManager {
    * e în formatul `.roomcraft.json` și nu poate fi neapărat deschis de versiunea curentă.
    */
   exportRaw(id: string): Promise<Outcome<{ text: string; revision: number }, MutationFailure>>;
+  /** Export `.roomcraft.json` validat pentru un proiect (doar citire, fără blocare), util pentru backup cloud/folder. */
+  exportFile(
+    id: string,
+    meta: { exportedAt: string; appVersion: string },
+  ): Promise<Outcome<{ name: string; text: string }, OpenFailure>>;
   /** Sesiunile deschise în acest tab. */
   openSessions(): ReadonlyMap<string, ProjectSession>;
   /** Închide toate sesiunile (salvează ce se poate). */
@@ -402,6 +413,27 @@ export function createProjectManager(deps: ProjectManagerDeps): ProjectManager {
     }
   }
 
+  async function exportFile(
+    id: string,
+    meta: { exportedAt: string; appVersion: string },
+  ): Promise<Outcome<{ name: string; text: string }, OpenFailure>> {
+    const active = sessions.get(id);
+    if (active) {
+      const doc = active.getState().doc;
+      return { ok: true, value: { name: doc.name, text: active.exportBackup(meta) } };
+    }
+    try {
+      const loaded = await repo.load(id);
+      if (!loaded.ok) return { ok: false, error: loaded.failure };
+      return {
+        ok: true,
+        value: { name: loaded.value.doc.name, text: exportProject(loaded.value.doc, meta) },
+      };
+    } catch (e) {
+      return { ok: false, error: { kind: 'storage', error: storageFailureOf(e) } };
+    }
+  }
+
   return {
     list,
     create,
@@ -413,6 +445,7 @@ export function createProjectManager(deps: ProjectManagerDeps): ProjectManager {
     listSnapshots,
     restoreSnapshot,
     exportRaw,
+    exportFile,
     openSessions: () => sessions,
     closeAll: async () => {
       await Promise.all([...sessions.values()].map((s) => s.dispose()));

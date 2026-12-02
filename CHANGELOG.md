@@ -18,6 +18,7 @@ Formatul urmează [Keep a Changelog](https://keepachangelog.com/ro/1.1.0/), iar 
 - **Export CAD `DXF` 2D & Dosar Complet DIY (PDF)**: export `.dxf` R12 pe straturi (`PERETI`, `CAMERE`, `GOLURI`, `MOBILIER`, `INSTALATII`, `COTE`) și dosar printabil complet de șantier.
 - **Listă de cumpărături DIY („Estimat vs. Real”)**: bifare achiziții pe etape de șantier, introducere preț real plătit și magazin, calcul economii/depășiri și printare listă de cumpărături.
 - **Opțiune Autosave per proiect & Salvare manuală (`Ctrl+S`)**: comutator Salvare automată Pornit/Oprit păstrat per proiect, alegere frecvență (`0,8s` / `5s` / `30s` / `1m`), buton rapid „Salvează” când Autosave e oprit și scurtătură `Ctrl+S`.
+- **Backup Dual — Google Drive Cloud & Folder Local (Zero-Config)**: conectare opțională la Google Drive (OAuth GIS client-side, scope minim `drive.file`, folder `RoomCraft Backups/`) și/sau alegere folder local de pe PC (File System Access API pentru Google Drive Desktop / OneDrive / USB), backup 1-click sau simultan în ambele destinații, restaurare din Dashboard și auto-backup la salvare. Vezi ghidul din `docs/GOOGLE_DRIVE_SETUP.md`.
 
 ## [1.0.0] — 2026-12-01
 
