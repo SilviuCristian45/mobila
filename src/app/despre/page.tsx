@@ -93,56 +93,137 @@ export default function AboutPage() {
 
       <section aria-labelledby="confidentialitate">
         <h2 id="confidentialitate" className={H2}>
-          Confidențialitate: datele tale rămân la tine
+          Confidențialitate — Politică de confidențialitate (Privacy Policy)
         </h2>
-        <ul className="mt-3 max-w-3xl list-disc space-y-2 pl-6 text-stone-700">
+        <p className="mt-2 text-xs text-stone-500">
+          Ultima actualizare / Last updated: 2026-12-02 · Operator: {APP_NAME} (Contact:{' '}
+          <code>silviudinca412@gmail.com</code>)
+        </p>
+
+        <h3 className="mt-5 text-lg font-semibold text-stone-900">
+          1. Date stocate local (fără cont și fără server)
+        </h3>
+        <ul className="mt-2 max-w-3xl list-disc space-y-2 pl-6 text-stone-700">
           <li>
             <strong>Proiectele se salvează doar pe acest dispozitiv</strong>, în baza de date a
-            browserului (IndexedDB). Aplicația nu are cont, nu are server de date și nu trimite
-            proiectele, desenele sau prețurile tale nicăieri.
+            browserului (IndexedDB). Aplicația nu are cont propriu, nu are backend și nu trimite
+            proiectele, planurile 2D/3D sau bugetele tale către serverele noastre.
           </li>
           <li>
-            <strong>Preferințe mici</strong>, tot local (<code>localStorage</code>): dacă
-            scurtăturile de tastă sunt active (<code>rc:shortcuts</code>) și data ultimei copii de
-            siguranță a fiecărui proiect (<code>rc:backup:…</code>).
+            <strong>Preferințe locale</strong> (<code>localStorage</code>): tema vizuală,
+            scurtăturile (<code>rc:shortcuts</code>), setările de autosave (<code>rc:autosave:…</code>
+            ), data ultimei copii de siguranță (<code>rc:backup:…</code>) și bifele listei de
+            cumpărături DIY (<code>rc:diy-shopping:…</code>).
           </li>
           <li>
-            <strong>Fără cookie-uri, fără analitice, fără reclame</strong> și fără fonturi sau
-            scripturi încărcate de la terți: aplicația nu face cereri către alte site-uri.
+            <strong>Fără cookie-uri de urmărire, fără analitice, fără reclame</strong>: în utilizarea
+            normală, aplicația rulează 100% local și nu face cereri către terți.
           </li>
           <li>
-            <strong>Găzduire:</strong> pagina este livrată de un server static; ca orice server web,
-            acesta poate păstra jurnale tehnice (adresa IP și ora cererii). Aplicația nu adaugă
-            nimic peste asta.
-          </li>
-          <li>
-            <strong>Controlul tău:</strong> ștergi un proiect din lista de proiecte (se șterg și
-            copiile lui de siguranță locale) sau ștergi toate datele site-ului din setările
-            browserului. În fereastra privată a browserului, datele se pierd la închidere.
+            <strong>Găzduire statică:</strong> fișierele aplicației sunt livrate static (Vercel); ca
+            orice server web, infrastructura de găzduire poate păstra jurnale tehnice standard (IP și
+            ora cererii).
           </li>
         </ul>
+
         <h3 className="mt-6 text-lg font-semibold text-stone-900">
-          Copii de siguranță și mutarea între dispozitive
+          2. Backup opțional în Google Drive &amp; Folder Local
+        </h3>
+        <ul className="mt-2 max-w-3xl list-disc space-y-2 pl-6 text-stone-700">
+          <li>
+            <strong>Google Drive (strict opțional, activat doar la click):</strong> dacă alegi să te
+            conectezi cu Google Drive, aplicația solicită exclusiv permisiunea minimă{' '}
+            <code>drive.file</code>. Aceasta permite aplicației {APP_NAME} să creeze și să acceseze{' '}
+            <strong>numai</strong> folderul <code>RoomCraft Backups</code> și fișierele{' '}
+            <code>.roomcraft.json</code> create de aplicație. Nu putem vedea, citi sau modifica
+            niciun alt fișier din Google Drive-ul tău.
+          </li>
+          <li>
+            <strong>Ce date Google sunt accesate și cum sunt folosite:</strong> token-ul temporar de
+            acces OAuth este păstrat exclusiv în memoria RAM a browserului (expiră automat după ~1
+            oră și nu este trimis niciodată către un server al nostru). Adresa de email și numele
+            contului Google sunt afișate doar în interfață pentru a-ți confirma contul conectat.
+          </li>
+          <li>
+            <strong>Folder Local (File System Access API):</strong> dacă alegi un folder de pe PC
+            (ex. Google Drive Desktop, OneDrive), browserul păstrează local referința folderului în
+            IndexedDB și scrie fișierele <code>.roomcraft.json</code> direct pe discul tău.
+          </li>
+          <li>
+            <strong>Partajare &amp; transfer către terți:</strong> nu vindem, nu închiriem și nu
+            transferăm datele tale (inclusiv datele din Google Drive) către niciun terț și nu le
+            folosim pentru publicitate sau antrenarea de modele AI/ML.
+          </li>
+          <li>
+            <strong>Ștergere și revocare:</strong> poți șterge proiectele locale din Dashboard sau
+            din setările browserului, te poți deconecta din Google Drive cu un click în aplicație,
+            poți șterge folderul <code>RoomCraft Backups</code> din Drive și poți revoca accesul
+            oricând din setările contului Google (<code>myaccount.google.com/permissions</code>).
+          </li>
+        </ul>
+
+        <h3 className="mt-6 text-lg font-semibold text-stone-900">
+          3. Privacy Policy Summary (English — Google API Compliance)
+        </h3>
+        <div className="mt-2 max-w-3xl space-y-2.5 rounded-xl border border-stone-200 bg-surface p-4 text-sm text-stone-700">
+          <p>
+            <strong>Overview:</strong> {APP_NAME} is a client-side, local-first 2D/3D home design
+            and DIY planning web application. We do not operate a backend database, do not require
+            account registration, and do not collect personal data, analytics, or advertising
+            identifiers. All design projects, floor plans, custom furniture cut lists, and budgets
+            are stored strictly locally in your browser&apos;s IndexedDB and localStorage.
+          </p>
+          <p>
+            <strong>Google User Data Accessed:</strong> When you explicitly choose to connect the
+            optional Google Drive Backup feature, {APP_NAME} requests only the restricted,
+            per-file scope <code>drive.file</code> via Google Identity Services (client-side OAuth
+            2.0). Through this scope, the application accesses: (1) your Google account display name
+            and email address solely to show which account is connected in the UI, and (2) files
+            created by {APP_NAME} inside your dedicated <code>RoomCraft Backups</code> folder in
+            Google Drive. {APP_NAME} cannot view, list, read, or modify any other files in your
+            Google Drive.
+          </p>
+          <p>
+            <strong>How We Use Google User Data:</strong> Google Drive access is used exclusively to
+            upload, update, list, and download your own <code>.roomcraft.json</code> project backup
+            files directly between your web browser and your own Google Drive account at your
+            request (manual backup, restore, or optional user-enabled auto-backup on save).
+          </p>
+          <p>
+            <strong>Data Storage, Security &amp; Retention:</strong> OAuth access tokens are stored
+            exclusively in volatile browser memory (RAM), expire automatically after approximately
+            one hour, and are cleared immediately when you click Disconnect or close the tab. No
+            Google user data or project files ever pass through or are stored on any server operated
+            by {APP_NAME}. Backup files stored in your Google Drive remain under your full ownership
+            and retention control.
+          </p>
+          <p>
+            <strong>Data Sharing &amp; Limited Use Disclosure:</strong> {APP_NAME} does not sell,
+            rent, transfer, or disclose any user data or Google user data to third parties, and does
+            not use Google user data for advertising, profiling, or training AI/ML models.{' '}
+            {APP_NAME}&apos;s use and transfer to any other app of information received from Google
+            APIs will adhere to the <strong>Google API Services User Data Policy</strong>, including
+            the <strong>Limited Use</strong> requirements.
+          </p>
+          <p>
+            <strong>Deletion, Revocation &amp; Contact:</strong> You may delete local projects at
+            any time from the dashboard or browser site settings, delete backups directly in your
+            Google Drive, disconnect inside {APP_NAME}, or revoke access at{' '}
+            <code>myaccount.google.com/permissions</code>. For privacy questions or data inquiries,
+            contact <code>silviudinca412@gmail.com</code>.
+          </p>
+        </div>
+
+        <h3 className="mt-6 text-lg font-semibold text-stone-900">
+          4. Copii de siguranță manuale și mutarea între dispozitive
         </h3>
         <p className={P}>
-          Datele sunt legate de <strong>adresa site-ului</strong> și de browser: alt dispozitiv, alt
-          browser sau alt domeniu înseamnă un spațiu de stocare gol. Dacă datele site-ului se șterg
-          (sau browserul eliberează spațiu), proiectele se pierd. De aceea:
-        </p>
-        <ol className="mt-2 max-w-3xl list-decimal space-y-1 pl-6 text-stone-700">
-          <li>
-            În editor, folosește <em>Exportă copie</em> — descarcă un fișier{' '}
-            <code>.roomcraft.json</code>.
-          </li>
-          <li>
-            Pe celălalt dispozitiv (sau pe noul domeniu), în lista de proiecte, folosește{' '}
-            <em>Importă proiect</em>.
-          </li>
-        </ol>
-        <p className={P}>
-          Fișierul exportat conține întregul proiect, necriptat: păstrează-l ca pe orice document
-          personal. Aplicația îți amintește discret să exporți o copie atunci când trec peste 7 zile
-          de la ultima.
+          Datele locale sunt legate de <strong>adresa site-ului</strong> și de browser: alt
+          dispozitiv, alt browser sau alt domeniu înseamnă un spațiu de stocare gol. Dacă datele
+          site-ului se șterg (sau browserul eliberează spațiu), proiectele se pierd. Poți face
+          backup oricând prin <em>Exportă copie</em> (<code>.roomcraft.json</code>), prin{' '}
+          <em>Google Drive</em> sau într-un <em>Folder Local</em> și le poți importa pe orice alt
+          dispozitiv din lista de proiecte.
         </p>
       </section>
 
