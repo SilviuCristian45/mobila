@@ -7,6 +7,7 @@ import {
   addRectRoom,
   addWall,
   analyzeMepNetworks,
+  auditProject,
   classifyObjectLayer,
   footprintOfObject,
   moveNode,
@@ -42,6 +43,7 @@ import {
   IconTrash,
   IconX,
 } from '@/ui/icons';
+import { DiyAuditControl } from './DiyAuditControl';
 import { ElementList } from './ElementList';
 import { ExportSheetControl } from './ExportSheetControl';
 import { MepLayersControl } from './MepLayersControl';
@@ -133,6 +135,7 @@ export function PlanEditor({
   const [showOnionSkin, setShowOnionSkin] = useState(true);
   const [hiddenLayers, setHiddenLayers] = useState<ReadonlySet<ObjectLayer>>(() => new Set());
   const [showMepRoutes, setShowMepRoutes] = useState(false);
+  const [showClearances, setShowClearances] = useState(false);
   const [underlay, setUnderlay] = useState<PlanUnderlay | null>(null);
   const [measureRaw, setMeasure] = useState<MeasureDraft | null>(null);
   const toggleLayer = useCallback((layer: ObjectLayer) => {
@@ -296,6 +299,12 @@ export function PlanEditor({
           )
         : [],
     [showMepRoutes, mepAnalysis.routes, activeLevelId, hiddenLayers],
+  );
+  const diyAudit = useMemo(() => auditProject(draftDoc, geometry), [draftDoc, geometry]);
+  const visibleClearanceZones = useMemo(
+    () =>
+      showClearances ? diyAudit.clearanceZones.filter((z) => z.levelId === activeLevelId) : [],
+    [showClearances, diyAudit.clearanceZones, activeLevelId],
   );
 
   // ───────────── vizualizare ─────────────
@@ -811,13 +820,35 @@ export function PlanEditor({
               ghostLevelId={ghostLevelId}
               visibleObjectIds={visibleObjectIds}
               mepRoutes={visibleMepRoutes}
+              clearanceZones={visibleClearanceZones}
               underlay={underlay}
               measureLine={measure ? { a: measure.a, b: measure.b } : null}
               handlers={handlers}
             />
 
-            {/* Floating Top-Right Controls: Schiță fundal + Export Planșă 2D + Straturi/Instalații + Inspector toggle */}
+            {/* Floating Top-Right Controls: Audit DIY + Schiță fundal + Export Planșă 2D + Straturi/Instalații + Inspector toggle */}
             <div className="pointer-events-none absolute top-3 right-3 z-20 flex flex-wrap items-center justify-end gap-1.5">
+              <DiyAuditControl
+                report={diyAudit}
+                showClearances={showClearances}
+                onToggleClearances={() => setShowClearances((v) => !v)}
+                onSelectFinding={(f) => {
+                  if (f.levelId && doc.levels[f.levelId]) selectLevel(f.levelId);
+                  if (f.objectId && doc.objects[f.objectId]) {
+                    setSelection(null);
+                    onSelectObject?.(f.objectId);
+                    setInspectorOpen(true);
+                  } else if (f.openingId && doc.openings[f.openingId]) {
+                    onSelectObject?.(null);
+                    setSelection({ kind: 'opening', id: f.openingId });
+                    setInspectorOpen(true);
+                  } else if (f.roomId && doc.rooms[f.roomId]) {
+                    onSelectObject?.(null);
+                    setSelection({ kind: 'room', id: f.roomId });
+                    setInspectorOpen(true);
+                  }
+                }}
+              />
               <UnderlayControl underlay={underlay} onChange={setUnderlay} />
               <ExportSheetControl doc={draftDoc} geometry={geometry} levelId={activeLevelId} />
               <MepLayersControl

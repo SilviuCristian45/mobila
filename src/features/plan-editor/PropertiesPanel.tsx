@@ -23,6 +23,7 @@ import { Button } from '@/ui/Button';
 import { InspectorSection, NumberField, SelectField, TextField } from '@/ui/fields';
 import { IconRotateCcw, IconRotateCw, IconTrash } from '@/ui/icons';
 import type { Selection } from './types';
+import { WallElevationModal } from './WallElevationModal';
 
 export type RunEdit = (
   label: string,
@@ -153,6 +154,7 @@ function WallPanel({
   const wall = doc.walls[id];
   const fp = geometry.footprints.get(id);
   const unit = doc.settings.displayUnit;
+  const [elevationOpen, setElevationOpen] = useState(false);
   if (!wall) return null;
   const a = doc.nodes[wall.startNodeId];
   const b = doc.nodes[wall.endNodeId];
@@ -224,7 +226,25 @@ function WallPanel({
             Nod de sfârșit
           </Button>
         </div>
+        <Button
+          size="sm"
+          variant="secondary"
+          className="w-full"
+          onClick={() => setElevationOpen(true)}
+          data-testid="open-wall-elevation"
+        >
+          Elevație perete 2D (Cote & Prize)
+        </Button>
       </InspectorSection>
+
+      {elevationOpen ? (
+        <WallElevationModal
+          doc={doc}
+          geometry={geometry}
+          wallId={id}
+          onClose={() => setElevationOpen(false)}
+        />
+      ) : null}
 
       <div className="border-t border-stone-200/80 pt-2.5">
         <Button

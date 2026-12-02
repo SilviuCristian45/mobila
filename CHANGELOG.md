@@ -9,6 +9,16 @@ Formatul urmează [Keep a Changelog](https://keepachangelog.com/ro/1.1.0/), iar 
 
 ## [Unreleased]
 
+### Adăugat (Pachet DIY)
+- **Atelier Proiect — Debitare Multi-Corp & Etichete A4**: optimizare 2D comună pe coli pentru toate corpurile de mobilă la comandă din proiect (cu calcul al colilor economisite), export `CSV`/`XLSX` multi-corp și etichete printabile A4 cu direcția fibrei și diagrama canturilor (`0.4`/`2` mm).
+- **Audit automat DIY & Overlay Ergonomie 2D**: detectare offline de coliziuni 3D, uși blocate, zone de degajare ergonomice (overlay 2D verde/roșu), lumină naturală (`≥ 1:8`), confort scări (formula Blondel `2h + l`) și verificări practice (calorifere obturate, prize).
+- **Elevație perete 2D cotată**: vedere frontală per perete (fața stângă/dreaptă) cu goluri, benzi de finisaj, stereotomie plăci și tabel cu cotele exacte de montaj (`X` de la stânga, `H` față de podea), cu export `SVG` și Print/PDF.
+- **Gol automat în planșeu 3D pentru scări inter-etaj**: decupare automată a casei scării în placa nivelului superior.
+- **Mod Split-View (`2D + 3D`)**: editare în planul 2D cu actualizare instantanee în vizualizarea 3D simultan.
+- **Export CAD `DXF` 2D & Dosar Complet DIY (PDF)**: export `.dxf` R12 pe straturi (`PERETI`, `CAMERE`, `GOLURI`, `MOBILIER`, `INSTALATII`, `COTE`) și dosar printabil complet de șantier.
+- **Listă de cumpărături DIY („Estimat vs. Real”)**: bifare achiziții pe etape de șantier, introducere preț real plătit și magazin, calcul economii/depășiri și printare listă de cumpărături.
+- **Opțiune Autosave per proiect & Salvare manuală (`Ctrl+S`)**: comutator Salvare automată Pornit/Oprit păstrat per proiect, alegere frecvență (`0,8s` / `5s` / `30s` / `1m`), buton rapid „Salvează” când Autosave e oprit și scurtătură `Ctrl+S`.
+
 ## [1.0.0] — 2026-12-01
 
 ### Adăugat

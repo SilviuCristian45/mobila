@@ -24,25 +24,31 @@ export function attachLifecycle(
   win: WindowLike,
   doc: DocumentLike,
 ): () => void {
-  const flushNow = () => {
-    void session.flush();
+  const flushIfAuto = () => {
+    if (session.getState().autosaveEnabled) void session.flush();
   };
   const onVisibility = () => {
-    if (doc.visibilityState === 'hidden') flushNow();
+    if (doc.visibilityState === 'hidden') flushIfAuto();
   };
   const onBeforeUnload = (e: unknown) => {
-    flushNow();
     const st = session.getState();
-    const cannotSave = st.error !== null || st.conflict !== null;
-    if (cannotSave && st.hasUnsavedChanges && !st.readOnly) {
+    if (st.autosaveEnabled) {
+      void session.flush();
+      const cannotSave = st.error !== null || st.conflict !== null;
+      if (cannotSave && st.hasUnsavedChanges && !st.readOnly) {
+        (e as { preventDefault?: () => void } | undefined)?.preventDefault?.();
+      }
+      return;
+    }
+    if (st.hasUnsavedChanges && !st.readOnly) {
       (e as { preventDefault?: () => void } | undefined)?.preventDefault?.();
     }
   };
-  win.addEventListener('pagehide', flushNow);
+  win.addEventListener('pagehide', flushIfAuto);
   win.addEventListener('beforeunload', onBeforeUnload);
   doc.addEventListener('visibilitychange', onVisibility);
   return () => {
-    win.removeEventListener('pagehide', flushNow);
+    win.removeEventListener('pagehide', flushIfAuto);
     win.removeEventListener('beforeunload', onBeforeUnload);
     doc.removeEventListener('visibilitychange', onVisibility);
   };

@@ -46,6 +46,10 @@ export interface SessionState {
   redoLabel: string | null;
   historySize: number;
   lastSavedAt: string | null;
+  /** Dacă salvarea automată (autosave) este activă pentru sesiunea curentă. */
+  autosaveEnabled: boolean;
+  /** Intervalul (debounce, ms) pentru salvarea automată. */
+  autosaveIntervalMs: number;
 }
 
 export interface SessionOptions {
@@ -55,6 +59,8 @@ export interface SessionOptions {
   snapshotIntervalMs: number;
   /** Întârzieri între reîncercările automate după o eroare de stocare; ultima se repetă. */
   retryDelaysMs: readonly number[];
+  /** Activare inițială autosave (implicit `true`). */
+  autosaveEnabled: boolean;
 }
 export const DEFAULT_SESSION_OPTIONS: SessionOptions = {
   debounceMs: 800,
@@ -62,6 +68,7 @@ export const DEFAULT_SESSION_OPTIONS: SessionOptions = {
   historyLimit: 100,
   snapshotIntervalMs: 10 * 60 * 1000,
   retryDelaysMs: [2000, 5000, 15000, 30000, 60000],
+  autosaveEnabled: true,
 };
 
 export type CommitResult =
@@ -119,6 +126,8 @@ export interface ProjectSession {
   flush(): Promise<void>;
   /** Reîncearcă imediat după o eroare de stocare. */
   retrySave(): Promise<void>;
+  /** Configurează salvarea automată (activ/inactiv și intervalul în ms) pentru sesiunea curentă. */
+  setAutosave(config: { enabled?: boolean; intervalMs?: number }): void;
   /** Text `.roomcraft.json` al stării curente din memorie (copie de siguranță, funcționează chiar dacă stocarea e plină). */
   exportBackup(meta: { exportedAt: string; appVersion: string }): string;
   /** Conflict: aruncă modificările locale și încarcă versiunea din stocare. */
@@ -173,6 +182,9 @@ export function createProjectSession(init: SessionInit): ProjectSession {
   let attempts = 0;
   let running: Promise<void> | null = null;
   let lastSnapshotMs = clock.nowMs();
+  let autosaveEnabled = opts.autosaveEnabled;
+  let debounceMs = opts.debounceMs;
+  let maxWaitMs = opts.maxWaitMs;
 
   const initial: SessionState = snapshotState();
   const store = createStore<SessionState>(() => initial);
@@ -204,6 +216,8 @@ export function createProjectSession(init: SessionInit): ProjectSession {
       redoLabel: next?.label ?? null,
       historySize: past.length,
       lastSavedAt,
+      autosaveEnabled,
+      autosaveIntervalMs: debounceMs,
     };
   }
   const publish = () => store.setState(snapshotState(), true);
@@ -280,16 +294,39 @@ export function createProjectSession(init: SessionInit): ProjectSession {
     retryTimer = null;
   }
   function schedule() {
+    if (!autosaveEnabled) return;
     if (closed || readOnly || conflict || editVersion === savedEditVersion) return;
     if (retryTimer !== null) return; // o reîncercare e deja programată (cu întârziere crescătoare)
     const now = clock.nowMs();
     firstDirtyAt ??= now;
     if (timer !== null) clock.clearTimer(timer);
-    const wait = Math.max(0, Math.min(opts.debounceMs, opts.maxWaitMs - (now - firstDirtyAt)));
+    const wait = Math.max(0, Math.min(debounceMs, maxWaitMs - (now - firstDirtyAt)));
     timer = clock.setTimer(() => {
       timer = null;
       void flush();
     }, wait);
+  }
+  function setAutosave(config: { enabled?: boolean; intervalMs?: number }): void {
+    if (closed || disposing) return;
+    let changed = false;
+    if (typeof config.enabled === 'boolean' && config.enabled !== autosaveEnabled) {
+      autosaveEnabled = config.enabled;
+      changed = true;
+      if (!autosaveEnabled) clearTimers();
+    }
+    if (
+      typeof config.intervalMs === 'number' &&
+      Number.isFinite(config.intervalMs) &&
+      config.intervalMs >= 200 &&
+      config.intervalMs !== debounceMs
+    ) {
+      debounceMs = Math.round(config.intervalMs);
+      maxWaitMs = Math.max(opts.maxWaitMs, debounceMs * 2);
+      changed = true;
+    }
+    if (!changed) return;
+    publish();
+    if (autosaveEnabled && editVersion !== savedEditVersion) schedule();
   }
   function scheduleRetry() {
     if (closed || readOnly || conflict) return;
@@ -460,7 +497,7 @@ export function createProjectSession(init: SessionInit): ProjectSession {
   async function disposeOnce(): Promise<{ saved: boolean }> {
     disposing = true;
     publish();
-    if (!readOnly && !conflict) await flush();
+    if (autosaveEnabled && !readOnly && !conflict) await flush();
     const saved = editVersion === savedEditVersion;
     closed = true;
     clearTimers();
@@ -496,6 +533,7 @@ export function createProjectSession(init: SessionInit): ProjectSession {
     redo,
     flush,
     retrySave,
+    setAutosave,
     exportBackup: (meta) => exportProject(doc, meta),
     reloadFromStorage,
     overwriteStored,

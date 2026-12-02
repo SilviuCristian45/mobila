@@ -11,13 +11,23 @@ export interface ModalProps {
   children: ReactNode;
   /** Descriere asociată dialogului (aria-describedby). */
   description?: string;
+  /** Lățime maximă personalizată (implicit `max-w-md`). */
+  maxWidthClass?: string;
+  testId?: string;
 }
 
 /**
  * Dialog modal accesibil: `role="dialog"` + `aria-modal`, focus mutat în dialog și readus la elementul anterior,
  * Escape închide, Tab rămâne în dialog. Fără dependențe.
  */
-export function Modal({ title, onClose, children, description }: ModalProps) {
+export function Modal({
+  title,
+  onClose,
+  children,
+  description,
+  maxWidthClass = 'max-w-md',
+  testId,
+}: ModalProps) {
   const titleId = useId();
   const descId = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -69,9 +79,10 @@ export function Modal({ title, onClose, children, description }: ModalProps) {
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
+        data-testid={testId}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-xl outline-none"
+        className={`max-h-[90vh] w-full overflow-y-auto rounded-2xl bg-surface p-6 shadow-xl outline-none ${maxWidthClass}`}
       >
         <h2 id={titleId} className="text-lg font-semibold text-stone-900">
           {title}

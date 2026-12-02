@@ -8,6 +8,7 @@ import {
   resolveLook,
   resolvePartMaterialId,
   roomEdges,
+  type ClearanceZone,
   type GeometryModel,
   type Opening,
   type Pt,
@@ -81,6 +82,7 @@ interface Props {
   ghostLevelId?: string | null;
   visibleObjectIds?: ReadonlySet<string> | null;
   mepRoutes?: readonly CanvasMepRoute[];
+  clearanceZones?: readonly ClearanceZone[];
   underlay?: PlanUnderlay | null;
   measureLine?: { a: Pt; b: Pt } | null;
   handlers: CanvasHandlers;
@@ -342,6 +344,7 @@ export function PlanCanvas({
   ghostLevelId = null,
   visibleObjectIds = null,
   mepRoutes = [],
+  clearanceZones = [],
   underlay = null,
   measureLine = null,
   handlers,
@@ -784,6 +787,24 @@ export function PlanCanvas({
                 );
               })
           : null}
+
+        {/* zone de degajare ergonomice & arcuri uși (overlay DIY) */}
+        {clearanceZones.length > 0 ? (
+          <g pointerEvents="none" data-testid="diy-clearance-overlay">
+            {clearanceZones.map((z) => (
+              <polygon
+                key={z.id}
+                points={pts(z.polygon)}
+                fill={z.blocked ? '#ef4444' : '#10b981'}
+                fillOpacity={z.blocked ? 0.22 : 0.14}
+                stroke={z.blocked ? '#dc2626' : '#059669'}
+                strokeWidth={1.4}
+                strokeDasharray="6 4"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+          </g>
+        ) : null}
 
         {/* previzualizarea camerei care se plasează (trage din paletă) */}
         {ghost ? (

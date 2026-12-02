@@ -411,4 +411,29 @@ describe('Editor — erori de stocare și copie de siguranță', () => {
     expect(downloads[0]!.name).toBe('studio.roomcraft.json');
     expect(JSON.parse(downloads[0]!.text).format).toBe('roomcraft');
   });
+
+  it('opțiunea Autosave: dezactivare per proiect → rămâne nesalvat până la butonul Salvează / Ctrl+S', async () => {
+    window.localStorage.clear();
+    const e = uiEnv();
+    const id = await seedStudio(e);
+    query = `p=${id}`;
+    renderWithRuntime(<EditorShell />, e.runtimeFor(e.tab));
+    await screen.findByTestId('editor');
+
+    // Deschide meniul Autosave și oprește salvarea automată
+    await userEvent.click(screen.getByTestId('autosave-menu-toggle'));
+    await userEvent.click(screen.getByTestId('autosave-toggle'));
+    expect((screen.getByTestId('autosave-toggle') as HTMLInputElement).checked).toBe(false);
+
+    // Editează titlul: nu se autosalvează după 800 ms
+    await rename('Manual Save Project');
+    await autosave(e);
+    expect(status()).toBe('dirty');
+
+    // Apare butonul rapid „Salvează” și salvează modificările imediat
+    await userEvent.click(screen.getByTestId('save-now-inline'));
+    await waitFor(() => expect(status()).toBe('saved'));
+    const list = await e.tab.manager.list();
+    expect(list.ok && list.value[0]!.name).toBe('Manual Save Project');
+  });
 });

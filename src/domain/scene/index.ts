@@ -2,12 +2,14 @@
 import {
   analyzeGeometry,
   facePoint,
+  pointInPolygon,
   type GeometryModel,
   type Pt,
   type WallFootprint,
 } from '../geometry';
 import { InvalidDocumentError } from '../errors';
 import { stableHash } from '../hash';
+import { footprintOf } from '../placement';
 
 export { stableHash };
 import { resolveLook, type SurfaceLook } from '../finishes';
@@ -33,6 +35,8 @@ export interface FloorDesc {
   /** Cota podelei (elevația nivelului, mm). */
   elevationMm: number;
   polygon: Pt[];
+  /** Goluri decupate automat în planșeu (ex. casa scării care urcă de la nivelul inferior). */
+  holes?: Pt[][];
   /** Culoarea de bază rezolvată (finisaj sau `#dddddd`). */
   colorHex: string;
   /** Cheia aspectului în `looks`; `null` = fără finisaj (culoare implicită). */
@@ -163,6 +167,25 @@ export function buildScene(doc: ProjectDocument, geometry?: GeometryModel): Scen
     .sort()
     .flatMap((id) => wallPrisms(doc, model.footprints.get(id)!, looks));
 
+  // Scări care urcă spre niveluri superioare → decupăm automat golul în planșeul camerei de deasupra
+  const stairCutouts = Object.values(doc.objects)
+    .filter((o) => {
+      const rid = doc.catalogSnapshot.items[o.catalogItemId]?.recipe.id;
+      return rid === 'stairs' || rid === 'stair';
+    })
+    .map((o) => {
+      const baseElev = (doc.levels[o.levelId]?.elevationMm ?? 0) + o.elevationMm;
+      const topElev = baseElev + o.size.heightMm;
+      const w = Math.max(200, o.size.widthMm - 30);
+      const d = Math.max(200, o.size.depthMm - 30);
+      return {
+        levelId: o.levelId,
+        baseElev,
+        topElev,
+        polygon: footprintOf(o.position, o.rotationDeg, w, d),
+      };
+    });
+
   const floorAssignment = (roomId: string) =>
     Object.values(doc.finishAssignments)
       .filter((a) => a.target.kind === 'roomFloor' && a.target.roomId === roomId)
@@ -173,12 +196,24 @@ export function buildScene(doc: ProjectDocument, geometry?: GeometryModel): Scen
     const finish = a ? doc.catalogSnapshot.finishes[a.finishId] : undefined;
     const look = finish ? resolveLook(finish, a?.look) : null;
     if (look) looks.set(look.key, look);
+    const elevationMm = doc.levels[room.levelId]?.elevationMm ?? 0;
+    const roomPoly = model.rooms.get(roomId)!.polygon;
+    const holes: Pt[][] = [];
+    for (const sc of stairCutouts) {
+      if (sc.levelId === room.levelId) continue;
+      if (sc.baseElev < elevationMm - 100 && sc.topElev >= elevationMm - 450) {
+        if (sc.polygon.every((pt) => pointInPolygon(pt, roomPoly))) {
+          holes.push(sc.polygon);
+        }
+      }
+    }
     return {
       id: `floor:${roomId}`,
       roomId,
       levelId: room.levelId,
-      elevationMm: doc.levels[room.levelId]?.elevationMm ?? 0,
-      polygon: model.rooms.get(roomId)!.polygon,
+      elevationMm,
+      polygon: roomPoly,
+      ...(holes.length > 0 ? { holes } : {}),
       colorHex: look?.baseColorHex ?? '#dddddd',
       look: look?.key ?? null,
     };
@@ -222,6 +257,9 @@ export function buildScene(doc: ProjectDocument, geometry?: GeometryModel): Scen
     floors: floors.map((f) => ({
       ...f,
       polygon: f.polygon.map((q) => ({ x: round3(q.x), y: round3(q.y) })),
+      ...(f.holes
+        ? { holes: f.holes.map((h) => h.map((q) => ({ x: round3(q.x), y: round3(q.y) }))) }
+        : {}),
     })),
     boxes,
     looks: Object.fromEntries([...looks].sort(([a], [b]) => (a < b ? -1 : 1))),

@@ -887,3 +887,34 @@ describe('F-03: autosave-ul nu invalidează rezultatele derivate', () => {
     expect(selectBudget(after)).toBe(b);
   });
 });
+
+describe('opțiune Autosave (activ/inactiv & interval configurabil)', () => {
+  it('oprirea autosave păstrează modificările nesalvate până la flush() manual, iar repornirea le salvează automat', async () => {
+    const e = env();
+    const s = await openStudio(e);
+    s.setAutosave({ enabled: false });
+    expect(s.getState().autosaveEnabled).toBe(false);
+
+    moveSofa(s, 1750);
+    expect(s.getState()).toMatchObject({ status: 'dirty', hasUnsavedChanges: true });
+    await e.clock.advance(60_000);
+    expect(s.getState().status).toBe('dirty');
+    expect((await stored(e.tab)).revision).toBe(1);
+
+    // Salvare manuală explicită (ex. Ctrl+S / buton Salvează) funcționează și cu autosave oprit
+    await s.flush();
+    expect(s.getState()).toMatchObject({ status: 'saved', hasUnsavedChanges: false, revision: 2 });
+    expect((await stored(e.tab)).doc.objects.oSofa!.position.x).toBe(1750);
+
+    // Încă o modificare cu autosave oprit, apoi repornire → salvează după interval
+    moveSofa(s, 1850);
+    expect(s.getState().status).toBe('dirty');
+    s.setAutosave({ enabled: true, intervalMs: 5000 });
+    expect(s.getState().autosaveIntervalMs).toBe(5000);
+    await e.clock.advance(1000);
+    expect(s.getState().status).toBe('dirty');
+    await e.clock.advance(4000);
+    expect(s.getState()).toMatchObject({ status: 'saved', revision: 3 });
+    expect((await stored(e.tab)).doc.objects.oSofa!.position.x).toBe(1850);
+  });
+});

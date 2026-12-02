@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import type { GeometryModel, ProjectDocument } from '@/domain';
+import { buildPlanDxf, type GeometryModel, type ProjectDocument } from '@/domain';
 import { downloadTextFile, safeFileStem } from '@/lib/download';
 import { Button } from '@/ui/Button';
 import { IconDownload } from '@/ui/icons';
+import { buildDiyDossierHtml } from './diyDossier';
 import {
   buildArchitecturalSheetSvg,
   DISCIPLINE_LABELS,
@@ -54,6 +55,28 @@ export function ExportSheetControl({
         `<style>@page{size:A3 landscape;margin:6mm}body{margin:0;display:flex;align-items:center;justify-content:center;background:#fff}svg{max-width:100%;height:auto}</style>` +
         `</head><body>${svg}<script>window.onload=function(){window.print();}</script></body></html>`,
     );
+    win.document.close();
+    setOpen(false);
+  };
+
+  const handleDownloadDxf = () => {
+    const dxf = buildPlanDxf(doc, geometry, levelId);
+    const stem = safeFileStem(doc.name, 'proiect');
+    const levelSlug = safeFileStem(doc.levels[levelId]?.name ?? levelId, levelId);
+    downloadTextFile(`${stem}-${levelSlug}.dxf`, dxf, 'application/dxf');
+    setOpen(false);
+  };
+
+  const handlePrintDossier = () => {
+    const html = buildDiyDossierHtml(doc, geometry);
+    const win = typeof window !== 'undefined' ? window.open('', '_blank', 'noopener,noreferrer') : null;
+    if (!win) {
+      const stem = safeFileStem(doc.name, 'proiect');
+      downloadTextFile(`${stem}-dosar-diy.html`, html, 'text/html;charset=utf-8');
+      setOpen(false);
+      return;
+    }
+    win.document.write(html);
     win.document.close();
     setOpen(false);
   };
@@ -142,6 +165,31 @@ export function ExportSheetControl({
               data-testid="sheet-print-pdf"
             >
               Print / PDF
+            </Button>
+          </div>
+
+          <div className="space-y-1.5 border-t border-stone-200/80 pt-2">
+            <p className="text-[10px] font-semibold tracking-wide text-stone-500 uppercase">
+              CAD & Dosar Șantier DIY
+            </p>
+            <Button
+              size="xs"
+              variant="secondary"
+              className="w-full"
+              onClick={handleDownloadDxf}
+              data-testid="sheet-download-dxf"
+            >
+              <IconDownload size={12} />
+              Export CAD (.dxf pe straturi)
+            </Button>
+            <Button
+              size="xs"
+              variant="primary"
+              className="w-full"
+              onClick={handlePrintDossier}
+              data-testid="sheet-print-dossier"
+            >
+              Dosar DIY complet (PDF)
             </Button>
           </div>
         </div>

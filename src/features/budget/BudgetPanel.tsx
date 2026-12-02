@@ -37,6 +37,7 @@ import { Alert, Badge } from '@/ui/feedback';
 import { IconDownload, IconPlus } from '@/ui/icons';
 import { InlineNumber, InlineText } from './InlineFields';
 import { ManualLineDialog } from './ManualLineDialog';
+import { ShoppingTracker } from './ShoppingTracker';
 import { TraceDialog } from './TraceDialog';
 
 const failure = (r: Extract<CommitResult, { ok: false }>): string =>
@@ -102,6 +103,7 @@ export function BudgetPanel({
   const [removing, setRemoving] = useState<ManualLine | null>(null);
   const [separator, setSeparator] = useState<CsvSeparator>(';');
   const [xlsxBusy, setXlsxBusy] = useState(false);
+  const [viewMode, setViewMode] = useState<'estimate' | 'shopping'>('estimate');
 
   const edit = (
     label: string,
@@ -219,8 +221,44 @@ export function BudgetPanel({
 
       {error ? <Alert tone="error" title={error} testId="budget-error" /> : null}
 
-      {/* KPI Summary Strip (3 carduri curate sus) */}
+      {/* Comutator Deviz vs. Listă de cumpărături DIY (Estimat vs. Real) */}
       {result.ok && result.lines.length > 0 ? (
+        <div className="inline-flex rounded-xl border border-stone-200 bg-stone-100 p-0.5 text-xs">
+          <button
+            type="button"
+            aria-pressed={viewMode === 'estimate'}
+            onClick={() => setViewMode('estimate')}
+            data-testid="budget-tab-estimate"
+            className={`rounded-lg px-3 py-1.5 font-medium transition-colors ${
+              viewMode === 'estimate'
+                ? 'bg-surface text-stone-950 shadow-2xs'
+                : 'text-stone-600 hover:text-stone-900'
+            }`}
+          >
+            Deviz & Prețuri
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === 'shopping'}
+            onClick={() => setViewMode('shopping')}
+            data-testid="budget-tab-shopping"
+            className={`rounded-lg px-3 py-1.5 font-medium transition-colors ${
+              viewMode === 'shopping'
+                ? 'bg-surface text-teal-900 shadow-2xs'
+                : 'text-stone-600 hover:text-stone-900'
+            }`}
+          >
+            Cumpărături DIY (Estimat vs. Real)
+          </button>
+        </div>
+      ) : null}
+
+      {result.ok && viewMode === 'shopping' ? (
+        <ShoppingTracker doc={doc} lines={result.lines} />
+      ) : null}
+
+      {/* KPI Summary Strip (3 carduri curate sus) */}
+      {viewMode === 'estimate' && result.ok && result.lines.length > 0 ? (
         <dl className="grid gap-3 sm:grid-cols-3" data-testid="budget-summary">
           <div className="rounded-2xl border border-stone-200 bg-surface p-4 shadow-2xs">
             <dt className="text-[11px] font-semibold tracking-wider text-stone-500 uppercase">
@@ -267,7 +305,7 @@ export function BudgetPanel({
       ) : null}
 
       {/* Deviz grupat pe etape de șantier */}
-      {result.ok && result.lines.length > 0 ? (
+      {viewMode === 'estimate' && result.ok && result.lines.length > 0 ? (
         <details
           className="rounded-2xl border border-stone-200 bg-surface p-3.5"
           data-testid="budget-stages"
@@ -386,7 +424,7 @@ export function BudgetPanel({
           Bugetul e gol. Adaugă obiecte din catalog, configurează mobilă la comandă, aplică
           materiale pe suprafețe sau adaugă o linie manuală.
         </p>
-      ) : (
+      ) : viewMode === 'shopping' ? null : (
         <>
           <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-surface shadow-2xs">
             <table className="w-full min-w-[58rem] text-left text-sm" data-testid="budget-table">

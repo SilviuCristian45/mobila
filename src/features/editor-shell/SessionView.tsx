@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { APP_NAME, APP_VERSION_LABEL } from '@/lib/app-info';
 import { dashboardHref } from '@/lib/asset';
+import { readAutosavePrefs } from '@/lib/autosave-prefs';
 import { formatDateTime } from '@/lib/format';
 import { useSessionState } from '@/lib/project-runtime/hooks';
 import type { ProjectSession, SessionState } from '@/state/session';
@@ -12,6 +13,7 @@ import { Alert } from '@/ui/feedback';
 import { IconArrowLeft, IconDownload, IconPencil, IconRedo, IconUndo } from '@/ui/icons';
 import { NameDialog } from '@/ui/NameDialog';
 import { ThemeToggle } from '@/ui/ThemeToggle';
+import { AutosaveControl } from './AutosaveControl';
 import { BackupReminder } from './BackupReminder';
 import { SaveIndicator } from './SaveIndicator';
 import { exportBackupFile, SessionBanners } from './SessionBanners';
@@ -45,14 +47,28 @@ export function SessionView({
   const [renaming, setRenaming] = useState(false);
 
   const name = state?.doc.name;
+  const projectId = state?.projectId;
   useEffect(() => {
     if (name) document.title = `${name} — RoomCraft`;
   }, [name]);
 
+  // Aplică preferința de autosave salvată local pentru acest proiect (ON/OFF + interval)
+  useEffect(() => {
+    if (!projectId) return;
+    const prefs = readAutosavePrefs(projectId);
+    session.setAutosave(prefs);
+  }, [session, projectId]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || !(e.ctrlKey || e.metaKey)) return;
+      if (!(e.ctrlKey || e.metaKey)) return;
       const k = e.key.toLowerCase();
+      if (k === 's') {
+        e.preventDefault();
+        void session.flush();
+        return;
+      }
+      if (isTyping(e.target)) return;
       if (k === 'z' && !e.shiftKey) {
         e.preventDefault();
         session.undo();
@@ -109,6 +125,7 @@ export function SessionView({
             </Button>
           </div>
           <SaveIndicator state={state} />
+          <AutosaveControl session={session} state={state} />
         </div>
 
         {/* Centru: Segmented Control pentru moduri (2D / Exterior / Mobilă la comandă / 3D / Buget) */}

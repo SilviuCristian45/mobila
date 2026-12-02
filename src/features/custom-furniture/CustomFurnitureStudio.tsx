@@ -82,9 +82,11 @@ import {
   IconTrash,
   IconUndo,
 } from '@/ui/icons';
+import { buildCutLabelsHtml } from './cutLabels';
 import { LiveMmInput } from './LiveMmInput';
 import { MaterialPicker } from './MaterialPicker';
 import { NestingDiagram } from './NestingDiagram';
+import { ProjectCutAtelierModal } from './ProjectCutAtelierModal';
 
 export type CustomPreviewPreset = 'perspective' | 'front' | 'back' | 'left' | 'right' | 'top';
 export type CustomDisplayMode = 'solid' | 'wireframe' | 'xray';
@@ -326,6 +328,7 @@ export function CustomFurnitureStudio({
   }, []);
 
   const [meta, setMeta] = useState<DraftMeta>(initialState.meta);
+  const [atelierOpen, setAtelierOpen] = useState(false);
   const [history, setHistory] = useState<AssemblyHistory>({
     past: [],
     present: initialState.assembly,
@@ -635,6 +638,32 @@ export function CustomFurnitureStudio({
       cutListToCsv(meta.name, assembly.size, cutList, ';'),
       'text/csv',
     );
+  };
+
+  const printLabels = () => {
+    const html = buildCutLabelsHtml(
+      meta.name,
+      cutList.panels.map((p, idx) => ({
+        code: `P-${String(idx + 1).padStart(2, '0')}`,
+        cabinetName: meta.name,
+        partName: p.part,
+        material: p.material,
+        lengthMm: p.lengthMm,
+        widthMm: p.widthMm,
+        thicknessMm: p.thicknessMm,
+        qty: p.qty,
+        grain: p.grain,
+        edges: p.edges,
+      })),
+    );
+    const win =
+      typeof window !== 'undefined' ? window.open('', '_blank', 'noopener,noreferrer') : null;
+    if (!win) {
+      downloadTextFile(`${meta.name || 'mobila'}-etichete.html`, html, 'text/html;charset=utf-8');
+      return;
+    }
+    win.document.write(html);
+    win.document.close();
   };
 
   const exportXlsx = async () => {
@@ -1994,7 +2023,7 @@ export function CustomFurnitureStudio({
                 </div>
               </div>
 
-              {/* Export CSV & Excel (.xlsx) */}
+              {/* Export CSV, Excel (.xlsx), Etichete A4 & Atelier Multi-Corp */}
               <div className="grid grid-cols-2 gap-1.5">
                 <Button size="sm" onClick={exportCsv} data-testid="cutlist-export-csv">
                   <IconDownload size={13} />
@@ -2008,6 +2037,25 @@ export function CustomFurnitureStudio({
                 >
                   <IconDownload size={13} />
                   {exportingXlsx ? 'Export…' : 'Export Excel (.xlsx)'}
+                </Button>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={cutList.panels.length === 0}
+                  onClick={printLabels}
+                  data-testid="cutlist-print-labels"
+                >
+                  Printează Etichete Piese (A4)
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => setAtelierOpen(true)}
+                  data-testid="open-project-atelier"
+                >
+                  Atelier Proiect — Optimizare Multi-Corp ({projectCustomObjects.length})
                 </Button>
               </div>
             </div>
@@ -2061,6 +2109,9 @@ export function CustomFurnitureStudio({
           </div>
         </div>
       </aside>
+      {atelierOpen ? (
+        <ProjectCutAtelierModal doc={doc} onClose={() => setAtelierOpen(false)} />
+      ) : null}
     </section>
   );
 }

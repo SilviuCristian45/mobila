@@ -18,7 +18,7 @@ import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { Alert } from '@/ui/feedback';
 import { IconBudget, IconCube3D, IconCustomFurniture, IconExterior, IconPlan2D } from '@/ui/icons';
 
-type Mode = '2d' | 'exterior' | 'custom' | '3d' | 'budget';
+type Mode = '2d' | 'split' | 'exterior' | 'custom' | '3d' | 'budget';
 type Side = 'catalog' | 'materials' | null;
 
 const TABS: ReadonlyArray<{
@@ -28,6 +28,7 @@ const TABS: ReadonlyArray<{
   accent?: 'exterior' | 'custom';
 }> = [
   { mode: '2d', label: 'Plan 2D', shortLabel: '2D' },
+  { mode: 'split', label: '2D + 3D', shortLabel: 'Split' },
   { mode: 'exterior', label: 'Build Exterior', shortLabel: 'Exterior', accent: 'exterior' },
   { mode: 'custom', label: 'Mobilă la comandă', shortLabel: 'Mobilă', accent: 'custom' },
   { mode: '3d', label: 'Vizualizare 3D', shortLabel: '3D' },
@@ -36,6 +37,13 @@ const TABS: ReadonlyArray<{
 
 function TabIcon({ mode }: { mode: Mode }) {
   if (mode === '2d') return <IconPlan2D size={14} />;
+  if (mode === 'split')
+    return (
+      <span className="inline-flex items-center gap-0.5">
+        <IconPlan2D size={12} />
+        <IconCube3D size={12} />
+      </span>
+    );
   if (mode === 'exterior') return <IconExterior size={14} />;
   if (mode === 'custom') return <IconCustomFurniture size={14} />;
   if (mode === '3d') return <IconCube3D size={14} />;
@@ -289,6 +297,40 @@ function Workspace({
             }}
           />
         </ErrorBoundary>
+      ) : mode === 'split' ? (
+        <div
+          className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-stone-200 overflow-hidden lg:grid-cols-2 lg:divide-x lg:divide-y-0"
+          data-testid="split-view-workspace"
+        >
+          <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+            <PlanEditor
+              session={session}
+              state={state}
+              selectedObjectId={selected}
+              onSelectObject={selectObject}
+              onSelectionChange={onPlanSelection}
+              sidePanel={rightSidePanel}
+              side={side}
+              onSideChange={setSide}
+              leftDrawerContent={leftMaterialsContent}
+              leftDrawerRef={setBrowserHost}
+              scope="interior"
+              activeLevelId={resolvedLevelId}
+              onActiveLevelChange={setActiveLevelId}
+            />
+          </div>
+          <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+            <Viewer3D
+              doc={state.doc}
+              session={session}
+              editable={!state.readOnly && !state.conflict && state.status !== 'closed'}
+              selectedObjectId={selected}
+              onSelectObject={selectObject}
+              selectedSurface={surface}
+              onSelectSurface={selectSurface}
+            />
+          </div>
+        </div>
       ) : mode === '2d' || mode === 'exterior' ? (
         <PlanEditor
           session={session}

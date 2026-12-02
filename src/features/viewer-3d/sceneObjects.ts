@@ -234,9 +234,21 @@ export function prismGeometry(
   return g;
 }
 
-/** Podea: poligon triangulat, cu UV în lume (x, y din plan) ca textura să păstreze scara reală. */
-function floorGeometry(polygon: readonly Pt[], look: SurfaceLook | null): THREE.BufferGeometry {
-  const g = new THREE.ShapeGeometry(shapeFrom(polygon));
+/** Podea: poligon triangulat (cu eventuale goluri pentru scări), cu UV în lume (x, y din plan) ca textura să păstreze scara reală. */
+function floorGeometry(
+  polygon: readonly Pt[],
+  look: SurfaceLook | null,
+  holes?: readonly (readonly Pt[])[],
+): THREE.BufferGeometry {
+  const shape = shapeFrom(polygon);
+  if (holes && holes.length > 0) {
+    for (const h of holes) {
+      if (h.length >= 3) {
+        shape.holes.push(new THREE.Path(h.map((p) => new THREE.Vector2(p.x / 1000, -p.y / 1000))));
+      }
+    }
+  }
+  const g = new THREE.ShapeGeometry(shape);
   if (look?.texture) {
     const t = uvTransform(look.texture);
     const p = g.getAttribute('position');
@@ -372,7 +384,7 @@ export function buildSceneObjects(scene: SceneDescription, cache?: GeometryCache
     roomId: f.roomId,
     levelId: f.levelId,
     y: f.elevationMm / 1000,
-    geometry: floorGeometry(f.polygon, f.look ? (scene.looks[f.look] ?? null) : null),
+    geometry: floorGeometry(f.polygon, f.look ? (scene.looks[f.look] ?? null) : null, f.holes),
     colorHex: f.colorHex,
     look: f.look,
   }));
