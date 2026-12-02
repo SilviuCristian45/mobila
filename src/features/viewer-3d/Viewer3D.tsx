@@ -3,6 +3,7 @@
 import {
   Suspense,
   lazy,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -11,6 +12,7 @@ import {
 } from 'react';
 import {
   InvalidDocumentError,
+  resizeAssemblySmart,
   sortedLevels,
   updateObject,
   type FinishTarget,
@@ -39,7 +41,7 @@ import {
 } from '@/ui/icons';
 import { Export3DLoadingOverlay, Export3DMenu, type ExportMenuOptions } from './Export3DMenu';
 import type { Export3DFormat, Export3DStage } from './export3d';
-import type { GizmoHandle } from './gizmoMath';
+import type { GizmoHandle, GizmoMode, SizeMm } from './gizmoMath';
 import type { SceneStats } from './ViewerCanvas';
 import { webglAvailable } from './webgl';
 
@@ -144,12 +146,32 @@ export function Viewer3D({
   const [exportStage, setExportStage] = useState<Export3DStage | null>(null);
   const [exportFormat, setExportFormat] = useState<Export3DFormat | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [gizmoMode, setGizmoMode] = useState<GizmoMode>('move');
   const [movePreview, setMovePreview] = useState<{
     dx: number;
     dy: number;
     dz: number;
     handle: GizmoHandle;
   } | null>(null);
+  const [scalePreview, setScalePreview] = useState<{
+    size: SizeMm;
+    handle: GizmoHandle;
+  } | null>(null);
+
+  // Scurtături stil Unity: W = Mută, R = Scalează (doar când nu scrii într-un câmp și nu ești în modul Plimbare)
+  useEffect(() => {
+    if (!editable || walkthrough) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      const k = e.key.toLowerCase();
+      if (k === 'w') setGizmoMode('move');
+      else if (k === 'r') setGizmoMode('scale');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editable, walkthrough]);
 
   const selectedObj = selectedObjectId ? (doc.objects[selectedObjectId] ?? null) : null;
   const selectedItem = selectedObj
@@ -172,6 +194,19 @@ export function Viewer3D({
       };
       if (delta.dy !== 0 && item && item.mounting !== 'floor') {
         patch.elevationMm = Math.max(0, obj.elevationMm + delta.dy);
+      }
+      return updateObject(d, objectId, patch);
+    });
+  };
+
+  const handleCommitScale3D = (objectId: string, nextSize: SizeMm) => {
+    if (!session || !editable) return;
+    session.apply('Scalează obiectul în 3D', (d) => {
+      const obj = d.objects[objectId];
+      if (!obj) return { ok: false, error: 'Obiectul nu mai există.' };
+      const patch: ObjectPatch = { size: nextSize };
+      if (obj.customAssembly && obj.customAssembly.parts.length > 0) {
+        patch.customAssembly = resizeAssemblySmart(obj.customAssembly, nextSize);
       }
       return updateObject(d, objectId, patch);
     });
@@ -296,6 +331,47 @@ export function Viewer3D({
           {/* Floating Top-Center 3D Controls Pill */}
           <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex justify-center">
             <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-full border border-stone-200/90 bg-surface/92 px-2 py-1 shadow-md backdrop-blur-md">
+              {editable ? (
+                <>
+                  <div
+                    role="group"
+                    aria-label="Unealtă transformare 3D (Unity)"
+                    className="inline-flex items-center rounded-full border border-stone-200 bg-surface-subtle p-0.5"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={gizmoMode === 'move'}
+                      disabled={controlsOff}
+                      onClick={() => setGizmoMode('move')}
+                      title="Mută obiectul pe axe X / Y / Z (scurtătură W)"
+                      data-testid="viewer3d-gizmo-move"
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                        gizmoMode === 'move'
+                          ? 'bg-teal-700 text-white shadow-2xs'
+                          : 'text-stone-700 hover:bg-stone-100'
+                      }`}
+                    >
+                      Mută (W)
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={gizmoMode === 'scale'}
+                      disabled={controlsOff}
+                      onClick={() => setGizmoMode('scale')}
+                      title="Scalează obiectul cu cuburi pe axe X / Y / Z + cub uniform (scurtătură R)"
+                      data-testid="viewer3d-gizmo-scale"
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                        gizmoMode === 'scale'
+                          ? 'bg-amber-600 text-white shadow-2xs'
+                          : 'text-stone-700 hover:bg-stone-100'
+                      }`}
+                    >
+                      Scalează (R)
+                    </button>
+                  </div>
+                  <span className="mx-0.5 h-4 w-px bg-stone-200" aria-hidden="true" />
+                </>
+              ) : null}
               <Button
                 variant="ghost"
                 size="xs"
@@ -578,8 +654,12 @@ export function Viewer3D({
                     selectedAllowY={selectedAllowY}
                     selectedElevationMm={selectedObj?.elevationMm ?? 0}
                     snapStepMm={Math.min(50, Math.max(10, Math.round(doc.settings.gridMm / 2)))}
+                    gizmoMode={gizmoMode}
+                    selectedSizeLimits={selectedItem?.sizeLimits}
                     onMovePreview={setMovePreview}
                     onMoveCommit={handleCommitMove3D}
+                    onScalePreview={setScalePreview}
+                    onScaleCommit={handleCommitScale3D}
                   />
                 </Suspense>
               </RenderBoundary>
@@ -619,7 +699,7 @@ export function Viewer3D({
             </>
           )}
 
-          {/* Badge live la tragerea pe săgețile 3D (stil Unity) */}
+          {/* Badge live la tragerea pe gizmo 3D (Mutare sau Scalare, stil Unity) */}
           {movePreview ? (
             <div
               role="status"
@@ -646,6 +726,29 @@ export function Viewer3D({
                 (Shift = 1 mm · Esc = anulează)
               </span>
             </div>
+          ) : scalePreview ? (
+            <div
+              role="status"
+              data-testid="viewer3d-scale-hud"
+              className="pointer-events-none absolute top-14 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-amber-500/50 bg-surface/95 px-3 py-1 text-xs font-medium tabular-nums text-stone-900 shadow-md backdrop-blur-md"
+            >
+              <span className="font-semibold text-amber-800">
+                {scalePreview.handle === 'x'
+                  ? 'Scalare Lățime (X)'
+                  : scalePreview.handle === 'y'
+                    ? 'Scalare Înălțime (Y)'
+                    : scalePreview.handle === 'z'
+                      ? 'Scalare Adâncime (Z)'
+                      : 'Scalare Uniformă'}
+              </span>
+              <span>
+                L {scalePreview.size.widthMm} × A {scalePreview.size.depthMm} × H{' '}
+                {scalePreview.size.heightMm} mm
+              </span>
+              <span className="hidden text-[10px] text-stone-500 sm:inline">
+                (Shift = 1 mm · Esc = anulează)
+              </span>
+            </div>
           ) : null}
 
           {/* Floating Bottom-Left Micro-Badge */}
@@ -666,7 +769,7 @@ export function Viewer3D({
               data-testid="viewer3d-hint"
             >
               {editable
-                ? 'Click pe obiect: săgeți mutare 3D (Shift = 1 mm) · Drag: rotește · Scroll: zoom'
+                ? 'Click pe obiect: W Mută / R Scalează (cuburi X/Y/Z + uniform, Shift = 1 mm) · Drag: rotește · Scroll: zoom'
                 : 'Drag: rotește · Scroll: zoom · Click dreapta: pan · Click pe suprafață: materiale'}
             </span>
           </div>

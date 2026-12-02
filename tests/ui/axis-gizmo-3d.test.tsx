@@ -184,4 +184,37 @@ describe('AxisGizmo3D — interacțiune reală (drag, re-render cu callback inli
       ]),
     ).toBe(true);
   });
+
+  it('modul scale (stil Unity): randează cuburi pe X/Y/Z + cub central uniform și suportă drag uniform', () => {
+    const commits: GizmoDragState[] = [];
+    const { container } = render(
+      <AxisGizmo3D
+        position={[0, 0, 0]}
+        mode="scale"
+        rotationY={Math.PI / 2}
+        allowY={false}
+        onDragCommit={(st) => commits.push(st)}
+      />,
+    );
+    // În modul scale există 4 boxGeometry (cub central uniform + 3 vârfuri pe X, Y, Z) și niciun coneGeometry
+    expect(container.querySelectorAll('boxGeometry')).toHaveLength(4);
+    expect(container.querySelectorAll('coneGeometry')).toHaveLength(0);
+
+    // Primul mesh este cubul central de scalare uniformă
+    const uniformCube = container.querySelectorAll('mesh')[0]!;
+    fireR3FEvent(uniformCube, 'onPointerDown', { button: 0, clientX: 400, clientY: 300 });
+    expect(fakeControls.enabled).toBe(false);
+
+    act(() => {
+      window.dispatchEvent(
+        new MouseEvent('pointermove', { bubbles: true, clientX: 510, clientY: 300 }),
+      );
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    });
+
+    expect(commits).toHaveLength(1);
+    expect(commits[0]!.handle).toBe('uniform');
+    expect(commits[0]!.deltaMeters.x).toBeCloseTo(0.5, 3);
+    expect(fakeControls.enabled).toBe(true);
+  });
 });

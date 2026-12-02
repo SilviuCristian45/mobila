@@ -18,7 +18,14 @@ import {
 } from './sceneObjects';
 import { useResolvedTheme, type ResolvedTheme } from '@/lib/theme';
 import { AxisGizmo3D, hasGizmoIntersection, type GizmoDragState } from './AxisGizmo3D';
-import { quantizeGizmoDeltaMm, type GizmoHandle } from './gizmoMath';
+import {
+  quantizeGizmoDeltaMm,
+  quantizeGizmoScaleMm,
+  type GizmoHandle,
+  type GizmoMode,
+  type SizeLimitsMm,
+  type SizeMm,
+} from './gizmoMath';
 import { MaterialCache } from './materialCache';
 import { computeSunEnvironment, isLightFixtureRecipe } from './sunMath';
 
@@ -114,6 +121,14 @@ interface Props {
   walkthrough?: boolean;
   /** Confirmă mutarea finală în mm la eliberarea mouse-ului. */
   onMoveCommit?: (objectId: string, delta: { dx: number; dy: number; dz: number }) => void;
+  /** Modul activ al gizmo-ului 3D stil Unity: `move` (W) sau `scale` (R). */
+  gizmoMode?: GizmoMode;
+  /** Limitele dimensiunilor (mm) pentru obiectul selectat (clamp la scalare). */
+  selectedSizeLimits?: SizeLimitsMm;
+  /** Raportează dimensiunile live (mm) la tragerea cuburilor de scalare 3D. */
+  onScalePreview?: (preview: { size: SizeMm; handle: GizmoHandle } | null) => void;
+  /** Confirmă noile dimensiuni finale (mm) la eliberarea mouse-ului. */
+  onScaleCommit?: (objectId: string, size: SizeMm) => void;
 }
 
 function applyPose(cam: THREE.PerspectiveCamera, p: CameraPose) {
@@ -204,6 +219,10 @@ function Scene({
   snapStepMm = 10,
   onMovePreview,
   onMoveCommit,
+  gizmoMode = 'move',
+  selectedSizeLimits,
+  onScalePreview,
+  onScaleCommit,
   levelFilter = null,
   sunHour = 13,
   northDeg = 0,
@@ -224,6 +243,12 @@ function Scene({
     dx: number;
     dy: number;
     dz: number;
+  } | null>(null);
+  const [liveScale, setLiveScale] = useState<{
+    objectId: string;
+    scaleX: number;
+    scaleY: number;
+    scaleZ: number;
   } | null>(null);
   const [cache] = useState(() => new GeometryCache());
   const objects = useMemo(() => buildSceneObjects(scene, cache), [scene, cache]);
@@ -416,6 +441,8 @@ function Scene({
 
   const activeDelta =
     selected && liveDeltaMm && liveDeltaMm.objectId === selected.id ? liveDeltaMm : null;
+  const activeScale =
+    selected && liveScale && liveScale.objectId === selected.id ? liveScale : null;
 
   const handleGizmoDragging = useCallback(
     (dragging: boolean) => {
@@ -429,7 +456,28 @@ function Scene({
     (drag: GizmoDragState | null) => {
       if (!drag || !selected) {
         setLiveDeltaMm(null);
+        setLiveScale(null);
         onMovePreview?.(null);
+        onScalePreview?.(null);
+        return;
+      }
+      if (gizmoMode === 'scale') {
+        const startSize: SizeMm = {
+          widthMm: Math.round(selected.size[0] * 1000),
+          heightMm: Math.round(selected.size[1] * 1000),
+          depthMm: Math.round(selected.size[2] * 1000),
+        };
+        const q = quantizeGizmoScaleMm(startSize, drag.deltaMeters, drag.handle, {
+          snapStepMm: drag.precise ? 1 : snapStepMm,
+          limits: selectedSizeLimits,
+        });
+        setLiveScale({
+          objectId: selected.id,
+          scaleX: q.scaleX,
+          scaleY: q.scaleY,
+          scaleZ: q.scaleZ,
+        });
+        onScalePreview?.({ size: q.size, handle: drag.handle });
         return;
       }
       const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
@@ -440,14 +488,44 @@ function Scene({
       setLiveDeltaMm({ objectId: selected.id, ...q });
       onMovePreview?.({ ...q, handle: drag.handle });
     },
-    [selected, snapStepMm, selectedAllowY, selectedElevationMm, onMovePreview],
+    [
+      selected,
+      gizmoMode,
+      snapStepMm,
+      selectedAllowY,
+      selectedElevationMm,
+      selectedSizeLimits,
+      onMovePreview,
+      onScalePreview,
+    ],
   );
 
   const handleGizmoCommit = useCallback(
     (drag: GizmoDragState) => {
       setLiveDeltaMm(null);
+      setLiveScale(null);
       onMovePreview?.(null);
+      onScalePreview?.(null);
       if (!selected) return;
+      if (gizmoMode === 'scale') {
+        const startSize: SizeMm = {
+          widthMm: Math.round(selected.size[0] * 1000),
+          heightMm: Math.round(selected.size[1] * 1000),
+          depthMm: Math.round(selected.size[2] * 1000),
+        };
+        const q = quantizeGizmoScaleMm(startSize, drag.deltaMeters, drag.handle, {
+          snapStepMm: drag.precise ? 1 : snapStepMm,
+          limits: selectedSizeLimits,
+        });
+        if (
+          q.size.widthMm !== startSize.widthMm ||
+          q.size.depthMm !== startSize.depthMm ||
+          q.size.heightMm !== startSize.heightMm
+        ) {
+          onScaleCommit?.(selected.id, q.size);
+        }
+        return;
+      }
       const q = quantizeGizmoDeltaMm(drag.deltaMeters, {
         snapStepMm: drag.precise ? 1 : snapStepMm,
         allowY: selectedAllowY,
@@ -457,7 +535,18 @@ function Scene({
         onMoveCommit?.(selected.id, q);
       }
     },
-    [selected, snapStepMm, selectedAllowY, selectedElevationMm, onMovePreview, onMoveCommit],
+    [
+      selected,
+      gizmoMode,
+      snapStepMm,
+      selectedAllowY,
+      selectedElevationMm,
+      selectedSizeLimits,
+      onMovePreview,
+      onMoveCommit,
+      onScalePreview,
+      onScaleCommit,
+    ],
   );
 
   const gizmoSize = selected
@@ -572,6 +661,7 @@ function Scene({
         .filter((o) => !levelFilter || o.levelId === levelFilter)
         .map((o) => {
           const off = activeDelta && activeDelta.objectId === o.id ? activeDelta : null;
+          const sc = activeScale && activeScale.objectId === o.id ? activeScale : null;
           const pos: [number, number, number] = off
             ? [
                 o.position[0] + off.dx / 1000,
@@ -579,12 +669,16 @@ function Scene({
                 o.position[2] + off.dz / 1000,
               ]
             : o.position;
+          const meshScale: [number, number, number] = sc
+            ? [sc.scaleX, sc.scaleY, sc.scaleZ]
+            : [1, 1, 1];
           return (
             <mesh
               key={o.id}
               geometry={o.geometry}
               position={pos}
               rotation={[0, o.rotationY, 0]}
+              scale={meshScale}
               material={mats.objects.get(o.id)}
               castShadow={shadows}
               receiveShadow={shadows}
@@ -607,10 +701,13 @@ function Scene({
           geometry={selectionEdges}
           position={[
             selected.position[0] + (activeDelta ? activeDelta.dx / 1000 : 0),
-            selected.position[1] + selected.size[1] / 2 + (activeDelta ? activeDelta.dy / 1000 : 0),
+            selected.position[1] +
+              (selected.size[1] * (activeScale ? activeScale.scaleY : 1)) / 2 +
+              (activeDelta ? activeDelta.dy / 1000 : 0),
             selected.position[2] + (activeDelta ? activeDelta.dz / 1000 : 0),
           ]}
           rotation={[0, selected.rotationY, 0]}
+          scale={activeScale ? [activeScale.scaleX, activeScale.scaleY, activeScale.scaleZ] : [1, 1, 1]}
         >
           <lineBasicMaterial color={SELECT_COLOR} depthTest={false} />
         </lineSegments>
@@ -619,9 +716,13 @@ function Scene({
         <AxisGizmo3D
           position={[
             selected.position[0] + (activeDelta ? activeDelta.dx / 1000 : 0),
-            selected.position[1] + selected.size[1] / 2 + (activeDelta ? activeDelta.dy / 1000 : 0),
+            selected.position[1] +
+              (selected.size[1] * (activeScale ? activeScale.scaleY : 1)) / 2 +
+              (activeDelta ? activeDelta.dy / 1000 : 0),
             selected.position[2] + (activeDelta ? activeDelta.dz / 1000 : 0),
           ]}
+          mode={gizmoMode}
+          rotationY={selected.rotationY}
           size={gizmoSize}
           allowY={selectedAllowY}
           allowXZ

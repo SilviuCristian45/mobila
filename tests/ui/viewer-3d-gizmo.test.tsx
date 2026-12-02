@@ -8,8 +8,12 @@ import {
   projectRayToAxis,
   projectRayToHorizontalPlane,
   quantizeGizmoDeltaMm,
+  quantizeGizmoScaleMm,
+  rotatedAxisVector,
   snapDeltaMm,
   type GizmoHandle,
+  type GizmoMode,
+  type SizeMm,
 } from '@/features/viewer-3d/gizmoMath';
 import type { ProjectSession } from '@/state/session';
 import { renderWithRuntime, uiEnv } from '../helpers/ui';
@@ -24,16 +28,22 @@ vi.mock('@/features/viewer-3d/ViewerCanvas', () => ({
     selectedObjectId,
     canMoveSelected,
     selectedAllowY,
+    gizmoMode,
     onSelectObject,
     onMovePreview,
     onMoveCommit,
+    onScalePreview,
+    onScaleCommit,
   }: {
     selectedObjectId?: string | null;
     canMoveSelected?: boolean;
     selectedAllowY?: boolean;
+    gizmoMode?: GizmoMode;
     onSelectObject?: (id: string | null) => void;
     onMovePreview?: (d: { dx: number; dy: number; dz: number; handle: GizmoHandle } | null) => void;
     onMoveCommit?: (objectId: string, d: { dx: number; dy: number; dz: number }) => void;
+    onScalePreview?: (p: { size: SizeMm; handle: GizmoHandle } | null) => void;
+    onScaleCommit?: (objectId: string, s: SizeMm) => void;
   }) {
     return (
       <div
@@ -41,6 +51,7 @@ vi.mock('@/features/viewer-3d/ViewerCanvas', () => ({
         data-selected={selectedObjectId ?? ''}
         data-can-move={String(Boolean(canMoveSelected))}
         data-allow-y={String(Boolean(selectedAllowY))}
+        data-gizmo-mode={gizmoMode ?? 'move'}
       >
         <button type="button" data-testid="select-sofa" onClick={() => onSelectObject?.('oSofa')}>
           Selectează canapea
@@ -61,6 +72,29 @@ vi.mock('@/features/viewer-3d/ViewerCanvas', () => ({
           }}
         >
           Commit XZ
+        </button>
+        <button
+          type="button"
+          data-testid="gizmo-scale-preview"
+          onClick={() =>
+            onScalePreview?.({
+              size: { widthMm: 2400, depthMm: 950, heightMm: 850 },
+              handle: 'x',
+            })
+          }
+        >
+          Preview Scale X
+        </button>
+        <button
+          type="button"
+          data-testid="gizmo-scale-commit"
+          onClick={() => {
+            onScalePreview?.(null);
+            if (selectedObjectId)
+              onScaleCommit?.(selectedObjectId, { widthMm: 2400, depthMm: 950, heightMm: 850 });
+          }}
+        >
+          Commit Scale
         </button>
       </div>
     );
@@ -157,5 +191,72 @@ describe('Mutare obiecte în Viewer3D cu săgeți 3D (integrare sesiune + undo)'
     // Undo revine exact la poziția inițială
     session.undo();
     expect(session.getState().doc.objects.oSofa!.position).toEqual(before);
+  });
+
+  it('scalare stil Unity (R): comută modul Scale, afișează HUD live, actualizează dimensiunile și suportă Undo', async () => {
+    // Matematică pură: axe rotite + cuantizare scalare X, Y și uniform cu limite
+    const rx90 = rotatedAxisVector('x', Math.PI / 2);
+    expect(rx90.x).toBeCloseTo(0, 5);
+    expect(rx90.z).toBeCloseTo(-1, 5);
+
+    const start = { widthMm: 2000, depthMm: 900, heightMm: 800 };
+    const limits = {
+      widthMm: { min: 1000, max: 2500 },
+      depthMm: { min: 600, max: 1400 },
+      heightMm: { min: 500, max: 1200 },
+    };
+    expect(
+      quantizeGizmoScaleMm(start, { x: 0.2, y: 0, z: 0 }, 'x', { snapStepMm: 50, limits }).size,
+    ).toEqual({ widthMm: 2400, depthMm: 900, heightMm: 800 });
+    // Clamp la limită maximă
+    expect(
+      quantizeGizmoScaleMm(start, { x: 1.0, y: 0, z: 0 }, 'x', { snapStepMm: 50, limits }).size
+        .widthMm,
+    ).toBe(2500);
+    // Uniform (+20%)
+    expect(
+      quantizeGizmoScaleMm(start, { x: 0.2, y: 0.2, z: 0.2 }, 'uniform', { snapStepMm: 10, limits })
+        .size,
+    ).toEqual({ widthMm: 2400, depthMm: 1080, heightMm: 960 });
+
+    // Integrare Viewer3D + sesiune
+    const e = uiEnv();
+    const r = await e.tab.manager.importFile(exportProject(studioProject(), META));
+    if (!r.ok) throw new Error('seed');
+    query = `p=${r.value.id}`;
+    renderWithRuntime(<EditorClient />, e.runtimeFor(e.tab));
+    await screen.findByTestId('plan-editor');
+
+    const session = e.tab.manager.openSessions().get(r.value.id) as ProjectSession;
+    const origSize = { ...session.getState().doc.objects.oSofa!.size };
+
+    fireEvent.click(screen.getByTestId('mode-3d'));
+    const stub = await screen.findByTestId('gizmo-canvas-stub');
+    expect(stub.getAttribute('data-gizmo-mode')).toBe('move');
+
+    // Comută pe Scalează (R) cu buton sau tastatură
+    fireEvent.click(screen.getByTestId('viewer3d-gizmo-scale'));
+    expect(stub.getAttribute('data-gizmo-mode')).toBe('scale');
+    fireEvent.keyDown(window, { key: 'w' });
+    expect(stub.getAttribute('data-gizmo-mode')).toBe('move');
+    fireEvent.keyDown(window, { key: 'r' });
+    expect(stub.getAttribute('data-gizmo-mode')).toBe('scale');
+
+    fireEvent.click(screen.getByTestId('select-sofa'));
+    fireEvent.click(screen.getByTestId('gizmo-scale-preview'));
+    expect(screen.getByTestId('viewer3d-scale-hud').textContent).toContain('Scalare Lățime');
+    expect(screen.getByTestId('viewer3d-scale-hud').textContent).toContain('L 2400');
+
+    fireEvent.click(screen.getByTestId('gizmo-scale-commit'));
+    expect(screen.queryByTestId('viewer3d-scale-hud')).toBeNull();
+    expect(session.getState().doc.objects.oSofa!.size).toEqual({
+      widthMm: 2400,
+      depthMm: 950,
+      heightMm: 850,
+    });
+    expect(session.getState().undoLabel).toBe('Scalează obiectul în 3D');
+
+    session.undo();
+    expect(session.getState().doc.objects.oSofa!.size).toEqual(origSize);
   });
 });
