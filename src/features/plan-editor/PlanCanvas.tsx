@@ -85,6 +85,12 @@ interface Props {
   clearanceZones?: readonly ClearanceZone[];
   underlay?: PlanUnderlay | null;
   measureLine?: { a: Pt; b: Pt } | null;
+  onEditDimension?: (target: {
+    wallId: string;
+    roomId?: string;
+    lengthMm: number;
+    atWorld: Pt;
+  }) => void;
   handlers: CanvasHandlers;
 }
 
@@ -110,6 +116,8 @@ function Label({
   angle = 0,
   testId,
   tone = 'dim',
+  onClick,
+  title,
 }: {
   at: Pt;
   text: string;
@@ -117,6 +125,8 @@ function Label({
   angle?: number;
   testId?: string;
   tone?: 'dim' | 'strong';
+  onClick?: () => void;
+  title?: string;
 }) {
   const fs = (tone === 'strong' ? 13 : 11) / zoom;
   return (
@@ -127,11 +137,34 @@ function Label({
       textAnchor="middle"
       dominantBaseline="middle"
       transform={`rotate(${angle} ${at.x} ${at.y})`}
-      className={tone === 'strong' ? 'fill-stone-900' : 'fill-stone-600'}
+      className={
+        onClick
+          ? tone === 'strong'
+            ? 'fill-teal-900 hover:fill-teal-700'
+            : 'fill-stone-700 hover:fill-teal-800'
+          : tone === 'strong'
+            ? 'fill-stone-900'
+            : 'fill-stone-600'
+      }
       stroke="var(--color-surface)"
       strokeWidth={3 / zoom}
       strokeLinejoin="round"
-      style={{ paintOrder: 'stroke', pointerEvents: 'none', userSelect: 'none' }}
+      style={{
+        paintOrder: 'stroke',
+        pointerEvents: onClick ? 'auto' : 'none',
+        cursor: onClick ? 'pointer' : 'default',
+        userSelect: 'none',
+      }}
+      onPointerDown={onClick ? (e) => e.stopPropagation() : undefined}
+      onClick={
+        onClick
+          ? (e) => {
+              e.stopPropagation();
+              onClick();
+            }
+          : undefined
+      }
+      aria-label={title}
       data-testid={testId}
     >
       {text}
@@ -347,6 +380,7 @@ export function PlanCanvas({
   clearanceZones = [],
   underlay = null,
   measureLine = null,
+  onEditDimension,
   handlers,
 }: Props) {
   const { zoom } = view;
@@ -618,31 +652,31 @@ export function PlanCanvas({
           ? faceFinish
               .filter((f) => activeWallSet.has(f.wallId))
               .map((f) => {
-              const fp = geometry.footprints.get(f.wallId);
-              if (!fp) return null;
-              const side = f.side === 'left' ? fp.left : fp.right;
-              const t = fp.frame.wall.thicknessMm / 2;
-              const k = f.side === 'left' ? t : -t;
-              const band = Math.min(40, t * 0.7) * (f.side === 'left' ? 1 : -1);
-              return (
-                <polygon
-                  key={f.key}
-                  points={pts([
-                    P(fp, side.s0, k),
-                    P(fp, side.s1, k),
-                    P(fp, side.s1, k - band),
-                    P(fp, side.s0, k - band),
-                  ])}
-                  fill={f.color}
-                  stroke="#57534e"
-                  strokeWidth={0.5}
-                  vectorEffect="non-scaling-stroke"
-                  pointerEvents="none"
-                  data-testid={`finish-face-${f.key}`}
-                  data-color={f.color}
-                />
-              );
-            })
+                const fp = geometry.footprints.get(f.wallId);
+                if (!fp) return null;
+                const side = f.side === 'left' ? fp.left : fp.right;
+                const t = fp.frame.wall.thicknessMm / 2;
+                const k = f.side === 'left' ? t : -t;
+                const band = Math.min(40, t * 0.7) * (f.side === 'left' ? 1 : -1);
+                return (
+                  <polygon
+                    key={f.key}
+                    points={pts([
+                      P(fp, side.s0, k),
+                      P(fp, side.s1, k),
+                      P(fp, side.s1, k - band),
+                      P(fp, side.s0, k - band),
+                    ])}
+                    fill={f.color}
+                    stroke="#57534e"
+                    strokeWidth={0.5}
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                    data-testid={`finish-face-${f.key}`}
+                    data-color={f.color}
+                  />
+                );
+              })
           : null}
 
         {/* goluri */}
@@ -730,14 +764,27 @@ export function PlanCanvas({
                 const toC = { x: c.x - m.x, y: c.y - m.y };
                 const l = Math.hypot(toC.x, toC.y) || 1;
                 const off = 12 / zoom;
+                const at = { x: m.x + (toC.x / l) * off, y: m.y + (toC.y / l) * off };
                 return (
                   <Label
                     key={`${r.roomId}-${e.wallId}`}
-                    at={{ x: m.x + (toC.x / l) * off, y: m.y + (toC.y / l) * off }}
+                    at={at}
                     text={formatLength(e.lengthMm, unit)}
                     zoom={zoom}
                     angle={readableAngleDeg(e.start, e.end)}
                     testId={`dim-${r.roomId}-${e.wallId}`}
+                    onClick={
+                      editable && onEditDimension
+                        ? () =>
+                            onEditDimension({
+                              wallId: e.wallId,
+                              roomId: r.roomId,
+                              lengthMm: Math.round(e.lengthMm),
+                              atWorld: at,
+                            })
+                        : undefined
+                    }
+                    title={editable ? 'Click pentru editare rapidă a dimensiunii' : undefined}
                   />
                 );
               });
@@ -753,14 +800,26 @@ export function PlanCanvas({
               const b = fp.frame.end;
               const off = 22 / zoom + fp.frame.wall.thicknessMm / 2;
               const m = mid(a, b);
+              const at = { x: m.x + fp.frame.nL.x * off, y: m.y + fp.frame.nL.y * off };
               return (
                 <Label
-                  at={{ x: m.x + fp.frame.nL.x * off, y: m.y + fp.frame.nL.y * off }}
+                  at={at}
                   text={`${formatLength(fp.frame.length, unit)} · ${formatLength(fp.frame.wall.thicknessMm, unit)}`}
                   zoom={zoom}
                   angle={readableAngleDeg(a, b)}
                   tone="strong"
                   testId="dim-selected-wall"
+                  onClick={
+                    editable && onEditDimension
+                      ? () =>
+                          onEditDimension({
+                            wallId: selection.id,
+                            lengthMm: Math.round(fp.frame.length),
+                            atWorld: at,
+                          })
+                      : undefined
+                  }
+                  title={editable ? 'Click pentru editare rapidă a lungimii peretelui' : undefined}
                 />
               );
             })()

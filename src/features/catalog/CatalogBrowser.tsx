@@ -92,8 +92,15 @@ export function CatalogBrowser({
       <button
         type="button"
         disabled={!editable}
+        draggable={editable}
+        onDragStart={(e) => {
+          if (!editable) return;
+          e.dataTransfer.setData('application/x-roomcraft-catalog-item', item.id);
+          e.dataTransfer.setData('text/plain', item.id);
+          e.dataTransfer.effectAllowed = 'copy';
+        }}
         onClick={() => onAdd(item)}
-        title={`Adaugă „${item.name.ro}” în proiect`}
+        title={`Click sau trage „${item.name.ro}” direct pe plan`}
         className="group flex h-full w-full flex-col items-center gap-1 rounded-xl border border-stone-200 bg-surface-subtle p-2 text-center transition-all hover:border-teal-600 hover:bg-surface hover:shadow-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
         data-testid={`catalog-item-${item.id}`}
       >

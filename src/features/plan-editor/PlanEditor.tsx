@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   addLevel,
+  addObject,
   addOpening,
   addRectRoom,
   addWall,
@@ -14,19 +15,24 @@ import {
   moveObjects,
   moveRoom,
   moveRoomEdge,
+  rectInteriorSize,
   removeLevel,
+  resizeRectInterior,
   resizeRoomSide,
   sortedLevels,
   syncMepRoutesToBudget,
   updateObject,
   updateOpening,
+  withNodePositions,
   type ObjectLayer,
   type OpeningType,
   type ProjectDocument,
   type Pt,
   type Result,
 } from '@/domain';
+import { BUILTIN_ITEMS } from '@/catalog';
 import { formatLength } from '@/lib/format';
+import { newId } from '@/lib/ids';
 import { describeCommitFailure } from '@/lib/messages';
 import { selectGeometry } from '@/state/selectors';
 import type { CommitResult, ProjectSession, SessionState } from '@/state/session';
@@ -75,7 +81,16 @@ import { useCanvasHandlers } from './useCanvasHandlers';
 import { usePlacement } from './usePlacement';
 import { usePlanKeyboard } from './usePlanKeyboard';
 import { useSelectionActions } from './useSelectionActions';
-import { ZOOM_STEP, fitView, zoomAt, type Size, type View } from './view';
+import {
+  ZOOM_STEP,
+  fitView,
+  snapToGrid,
+  toScreen,
+  toWorld,
+  zoomAt,
+  type Size,
+  type View,
+} from './view';
 
 /**
  * Editorul 2D în arhitectura „Full-Viewport Studio” (3 zone):
@@ -189,6 +204,14 @@ export function PlanEditor({
   const gesture = useRef<Gesture | null>(null);
   const [placing, setPlacing] = useState<RoomPreset | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [catalogDropOver, setCatalogDropOver] = useState<{ x: number; y: number } | null>(null);
+  const [inlineDim, setInlineDim] = useState<{
+    wallId: string;
+    roomId?: string;
+    lengthMm: number;
+    atWorld: Pt;
+    value: string;
+  } | null>(null);
   const [pointerWorld, setPointerWorld] = useState<Pt | null>(null);
   const [turns, setTurns] = useState(0);
   const oriented = useCallback((p: RoomPreset): RoomPreset => orient(p, turns), [turns]);
@@ -812,6 +835,52 @@ export function PlanEditor({
                 y: Math.max(8, Math.min(e.clientY, maxY)),
               });
             }}
+            onDragOver={(e) => {
+              if (!editable) return;
+              if (
+                !Array.from(e.dataTransfer.types).includes('application/x-roomcraft-catalog-item')
+              )
+                return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+              const rect = boxRef.current?.getBoundingClientRect();
+              if (rect) {
+                setCatalogDropOver({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+              }
+            }}
+            onDragLeave={(e) => {
+              if (e.currentTarget === e.target) setCatalogDropOver(null);
+            }}
+            onDrop={(e) => {
+              const itemId = e.dataTransfer.getData('application/x-roomcraft-catalog-item');
+              setCatalogDropOver(null);
+              if (!editable || !itemId) return;
+              e.preventDefault();
+              const item = BUILTIN_ITEMS.find((i) => i.id === itemId);
+              const rect = boxRef.current?.getBoundingClientRect();
+              if (!item || !rect) return;
+              const world = snapToGrid(
+                toWorld(view, e.clientX - rect.left, e.clientY - rect.top),
+                grid,
+              );
+              let created: string | null = null;
+              const ok = runNotice(`Adaugă „${item.name.ro}”`, (d) => {
+                const r = addObject(
+                  d,
+                  item,
+                  { position: world, rotationDeg: 0, levelId: activeLevelId },
+                  newId,
+                );
+                if (!r.ok) return r;
+                created = r.value.objectId;
+                return { ok: true, value: r.value.doc };
+              });
+              if (ok && created) {
+                setSelection(null);
+                onSelectObject?.(created);
+                setInspectorOpen(true);
+              }
+            }}
           >
             <PlanCanvas
               svgRef={svgRef}
@@ -833,8 +902,129 @@ export function PlanEditor({
               clearanceZones={visibleClearanceZones}
               underlay={underlay}
               measureLine={measure ? { a: measure.a, b: measure.b } : null}
+              onEditDimension={(target) => {
+                if (!editable) return;
+                const u = doc.settings.displayUnit;
+                const formatted =
+                  u === 'm'
+                    ? String(Number((target.lengthMm / 1000).toFixed(2)))
+                    : u === 'cm'
+                      ? String(Number((target.lengthMm / 10).toFixed(1)))
+                      : String(Math.round(target.lengthMm));
+                setInlineDim({ ...target, value: formatted });
+              }}
               handlers={handlers}
             />
+
+            {/* Indicator vizual la Drag & Drop din Catalog pe Plan 2D */}
+            {catalogDropOver ? (
+              <div
+                style={{ left: catalogDropOver.x, top: catalogDropOver.y }}
+                className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-full -mt-2 rounded-full border border-teal-500 bg-teal-700 px-2.5 py-1 text-[11px] font-semibold text-white shadow-lg"
+                data-testid="catalog-drop-indicator"
+              >
+                + Plasează aici
+              </div>
+            ) : null}
+
+            {/* Editor inline direct pe cota peretelui/camerei (click pe dimensiune pe canvas) */}
+            {inlineDim && editable
+              ? (() => {
+                  const pos = toScreen(view, inlineDim.atWorld);
+                  const u = doc.settings.displayUnit;
+                  const commitInlineDim = () => {
+                    const raw = Number(inlineDim.value.replace(',', '.'));
+                    if (!Number.isFinite(raw) || raw <= 0) {
+                      setInlineDim(null);
+                      return;
+                    }
+                    const targetMm = Math.round(
+                      u === 'm' ? raw * 1000 : u === 'cm' ? raw * 10 : raw,
+                    );
+                    if (targetMm < 100 || targetMm === inlineDim.lengthMm) {
+                      setInlineDim(null);
+                      return;
+                    }
+                    runNotice('Redimensionează din cotă', (d) => {
+                      const wall = d.walls[inlineDim.wallId];
+                      if (!wall) return { ok: false, error: 'Peretele nu mai există.' };
+                      const a = d.nodes[wall.startNodeId];
+                      const b = d.nodes[wall.endNodeId];
+                      if (!a || !b) return { ok: false, error: 'Nodurile peretelui lipsesc.' };
+                      if (inlineDim.roomId) {
+                        const rectSize = rectInteriorSize(d, inlineDim.roomId);
+                        if (rectSize.ok) {
+                          const isHorizontal = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+                          const r = resizeRectInterior(
+                            d,
+                            inlineDim.roomId,
+                            isHorizontal ? 'e' : 's',
+                            targetMm,
+                          );
+                          return r.ok ? { ok: true, value: withNodePositions(d, r.value) } : r;
+                        }
+                      }
+                      const curLen = Math.hypot(b.x - a.x, b.y - a.y);
+                      if (curLen < 1) return { ok: false, error: 'Perete de lungime nulă.' };
+                      const ux = (b.x - a.x) / curLen;
+                      const uy = (b.y - a.y) / curLen;
+                      return moveNode(d, wall.endNodeId, {
+                        x: Math.round(a.x + ux * targetMm),
+                        y: Math.round(a.y + uy * targetMm),
+                      });
+                    });
+                    setInlineDim(null);
+                  };
+                  return (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        commitInlineDim();
+                      }}
+                      style={{ left: pos.x, top: pos.y }}
+                      data-testid="inline-dim-editor"
+                      className="pointer-events-auto absolute z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-xl border border-teal-600 bg-surface p-1 shadow-xl"
+                    >
+                      <input
+                        type="number"
+                        step="any"
+                        autoFocus
+                        value={inlineDim.value}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onChange={(e) =>
+                          setInlineDim((prev) => (prev ? { ...prev, value: e.target.value } : null))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setInlineDim(null);
+                          }
+                        }}
+                        aria-label={`Lungime nouă (${u})`}
+                        data-testid="inline-dim-input"
+                        className="h-7 w-20 rounded-lg border border-stone-200 bg-surface-subtle px-2 text-xs font-medium tabular-nums text-stone-900 focus:border-teal-600 focus:outline-none"
+                      />
+                      <span className="pr-1 text-[11px] font-medium text-stone-500">{u}</span>
+                      <button
+                        type="submit"
+                        aria-label="Aplică dimensiunea"
+                        data-testid="inline-dim-apply"
+                        className="rounded-lg bg-teal-700 px-2 py-1 text-[11px] font-semibold text-white hover:bg-teal-800"
+                      >
+                        OK
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInlineDim(null)}
+                        aria-label="Anulează editarea"
+                        className="rounded-lg p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-800"
+                      >
+                        <IconX size={12} />
+                      </button>
+                    </form>
+                  );
+                })()
+              : null}
 
             {/* Floating Top-Right Controls: Audit DIY + Schiță fundal + Export Planșă 2D + Straturi/Instalații + Inspector toggle */}
             <div className="pointer-events-none absolute top-3 right-3 z-20 flex flex-wrap items-center justify-end gap-1.5">
