@@ -266,7 +266,14 @@ function Workspace({
                 </Alert>
               )}
             >
-              <BudgetPanel session={session} state={state} />
+              <BudgetPanel
+                session={session}
+                state={state}
+                onLocateObject={(id) => {
+                  selectObject(id);
+                  onSwitchMode('2d');
+                }}
+              />
             </ErrorBoundary>
           </div>
         </div>
@@ -290,6 +297,15 @@ function Workspace({
             session={session}
             state={state}
             initialObjectId={selected}
+            selectedWallInfo={(() => {
+              if (planSelection?.kind !== 'wall') return null;
+              const w = state.doc.walls[planSelection.id];
+              if (!w) return null;
+              const a = state.doc.nodes[w.startNodeId];
+              const b = state.doc.nodes[w.endNodeId];
+              if (!a || !b) return null;
+              return { lengthMm: Math.hypot(b.x - a.x, b.y - a.y), heightMm: w.heightMm };
+            })()}
             renderPreview={renderCustomPreview}
             onPlacedInPlan={(id, goToPlan) => {
               selectObject(id);

@@ -22,12 +22,14 @@ import {
 } from '@/domain';
 import { resolveRecipe } from '@/catalog';
 import { downloadBlob, export3dFileName } from '@/lib/download';
+import { formatLength } from '@/lib/format';
 import { selectScene } from '@/state/selectors';
 import type { ProjectSession } from '@/state/session';
 import { Button } from '@/ui/Button';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { Alert, Spinner } from '@/ui/feedback';
 import {
+  IconCamera,
   IconCatalog,
   IconCutaway,
   IconDownload,
@@ -39,11 +41,17 @@ import {
   IconRotateCcw,
   IconRotateCw,
   IconSunMoon,
+  IconTrash,
 } from '@/ui/icons';
 import { Export3DLoadingOverlay, Export3DMenu, type ExportMenuOptions } from './Export3DMenu';
 import type { Export3DFormat, Export3DStage } from './export3d';
 import type { GizmoHandle, GizmoMode, SizeMm } from './gizmoMath';
-import type { SceneStats } from './ViewerCanvas';
+import type {
+  CameraBookmarkPose,
+  CameraControllerHandle,
+  CameraPreset3D,
+  SceneStats,
+} from './ViewerCanvas';
 import { webglAvailable } from './webgl';
 
 const ViewerCanvas = lazy(() => import('./ViewerCanvas'));
@@ -128,7 +136,33 @@ export function Viewer3D({
   const result = useMemo(() => computeScene(doc), [doc]);
   const webgl = useSyncExternalStore(subscribeNever, webglStatus, () => 'checking' as const);
   const [resetNonce, setResetNonce] = useState(0);
-  const [preset, setPreset] = useState<'perspective' | 'top'>('perspective');
+  const [preset, setPreset] = useState<CameraPreset3D>('perspective');
+  const cameraHandleRef = useRef<CameraControllerHandle | null>(null);
+  const [hoveredObjectId, setHoveredObjectId] = useState<string | null>(null);
+  const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [bookmarks, setBookmarks] = useState<
+    Array<{ id: string; name: string; pose: CameraBookmarkPose }>
+  >(() => {
+    try {
+      const raw = localStorage.getItem(`rc:cam-bookmarks:${doc.id}`);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const saveBookmarks = (next: Array<{ id: string; name: string; pose: CameraBookmarkPose }>) => {
+    setBookmarks(next);
+    try {
+      localStorage.setItem(`rc:cam-bookmarks:${doc.id}`, JSON.stringify(next));
+    } catch {
+      /* fără stocare */
+    }
+  };
+  const jumpPreset = (next: CameraPreset3D) => {
+    setPreset(next);
+    setResetNonce((n) => n + 1);
+  };
   const [cutaway, setCutaway] = useState(false);
   const [levelFilter, setLevelFilter] = useState<string | null>(null);
   const [sunHour, setSunHour] = useState(13);
@@ -532,6 +566,76 @@ export function Viewer3D({
                   </div>
                 ) : null}
               </div>
+              <div className="relative">
+                <Button
+                  variant={bookmarksOpen ? 'primary' : 'ghost'}
+                  size="xs"
+                  className="rounded-full"
+                  aria-expanded={bookmarksOpen}
+                  onClick={() => setBookmarksOpen((v) => !v)}
+                  disabled={controlsOff}
+                  title="Salvează și revino la unghiuri favorite de cameră"
+                  data-testid="viewer3d-bookmarks-toggle"
+                >
+                  <IconCamera size={13} />
+                  <span className="hidden xl:inline">
+                    Cadre{bookmarks.length > 0 ? ` (${bookmarks.length})` : ''}
+                  </span>
+                </Button>
+                {bookmarksOpen ? (
+                  <div
+                    className="absolute right-0 mt-1.5 w-60 space-y-2 rounded-2xl border border-stone-200 bg-surface/98 p-3 text-xs shadow-xl backdrop-blur-md"
+                    data-testid="viewer3d-bookmarks-popover"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-stone-800">Unghiuri salvate</span>
+                      <Button
+                        size="xs"
+                        variant="primary"
+                        onClick={() => {
+                          const pose = cameraHandleRef.current?.getPose();
+                          if (!pose) return;
+                          const name = `Cadru ${bookmarks.length + 1}`;
+                          saveBookmarks([...bookmarks, { id: `bm-${Date.now()}`, name, pose }]);
+                        }}
+                        data-testid="viewer3d-bookmark-add"
+                      >
+                        + Salvează
+                      </Button>
+                    </div>
+                    {bookmarks.length === 0 ? (
+                      <p className="text-[11px] text-stone-500">
+                        Niciun cadru salvat. Poziționează camera și apasă „+ Salvează”.
+                      </p>
+                    ) : (
+                      <ul className="space-y-1">
+                        {bookmarks.map((bm) => (
+                          <li key={bm.id} className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                cameraHandleRef.current?.setPose(bm.pose);
+                                setBookmarksOpen(false);
+                              }}
+                              className="flex-1 truncate rounded-lg border border-stone-200 bg-surface-subtle px-2 py-1 text-left text-[11px] font-medium text-stone-800 hover:border-teal-600 hover:bg-teal-50/50"
+                            >
+                              {bm.name}
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Șterge ${bm.name}`}
+                              onClick={() => saveBookmarks(bookmarks.filter((x) => x.id !== bm.id))}
+                              className="rounded-lg p-1 text-stone-400 hover:bg-red-50 hover:text-red-700"
+                            >
+                              <IconTrash size={12} />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ) : null}
+              </div>
               <Button
                 variant="ghost"
                 size="xs"
@@ -620,6 +724,8 @@ export function Viewer3D({
                     scene={result.scene}
                     resetNonce={resetNonce}
                     preset={preset}
+                    cameraHandleRef={cameraHandleRef}
+                    onHoverObject={setHoveredObjectId}
                     cutaway={cutaway}
                     levelFilter={activeLevelFilter}
                     sunHour={sunHour}
@@ -732,6 +838,88 @@ export function Viewer3D({
               <span className="hidden text-[10px] text-stone-500 sm:inline">
                 (Shift = 1 mm · Esc = anulează)
               </span>
+            </div>
+          ) : null}
+
+          {/* Hover Tooltip 3D (nume + dimensiuni obiect sub cursor) */}
+          {hoveredObjectId && !movePreview && !scalePreview && doc.objects[hoveredObjectId]
+            ? (() => {
+                const ho = doc.objects[hoveredObjectId]!;
+                const hi = doc.catalogSnapshot.items[ho.catalogItemId];
+                const unit = doc.settings.displayUnit;
+                return (
+                  <div
+                    className="pointer-events-none absolute bottom-14 left-1/2 z-20 -translate-x-1/2 rounded-full border border-stone-200/90 bg-surface/95 px-3 py-1 text-[11px] font-medium text-stone-800 shadow-md backdrop-blur-md"
+                    data-testid="viewer3d-hover-tooltip"
+                  >
+                    <span className="font-semibold text-stone-950">
+                      {ho.name ?? hi?.name.ro ?? 'Obiect'}
+                    </span>{' '}
+                    <span className="tabular-nums text-stone-500">
+                      · {formatLength(ho.size.widthMm, unit)} ×{' '}
+                      {formatLength(ho.size.depthMm, unit)} × {formatLength(ho.size.heightMm, unit)}
+                    </span>
+                  </div>
+                );
+              })()
+            : null}
+
+          {/* Interactive ViewCube / Mini-Busolă 3D (colț dreapta-jos) */}
+          {!controlsOff ? (
+            <div
+              className="pointer-events-auto absolute right-3 bottom-3 z-10 grid grid-cols-3 gap-0.5 rounded-2xl border border-stone-200/90 bg-surface/92 p-1 text-[10px] font-semibold shadow-md backdrop-blur-md"
+              role="group"
+              aria-label="Orientare rapidă cameră 3D (ViewCube)"
+              data-testid="viewer3d-viewcube"
+            >
+              <button
+                type="button"
+                onClick={() => jumpPreset('perspective')}
+                title="Perspectivă 3D"
+                className={`rounded-lg px-1.5 py-1 transition-colors ${preset === 'perspective' ? 'bg-teal-700 text-white' : 'text-stone-600 hover:bg-stone-100'}`}
+              >
+                3D
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpPreset('back')}
+                title="Vedere din spate (Nord)"
+                className={`rounded-lg px-1.5 py-1 transition-colors ${preset === 'back' ? 'bg-teal-700 text-white' : 'text-stone-600 hover:bg-stone-100'}`}
+              >
+                Spate
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpPreset('top')}
+                title="Vedere de sus"
+                className={`rounded-lg px-1.5 py-1 transition-colors ${preset === 'top' ? 'bg-teal-700 text-white' : 'text-stone-600 hover:bg-stone-100'}`}
+              >
+                Sus
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpPreset('left')}
+                title="Vedere din stânga (Vest)"
+                className={`rounded-lg px-1.5 py-1 transition-colors ${preset === 'left' ? 'bg-teal-700 text-white' : 'text-stone-600 hover:bg-stone-100'}`}
+              >
+                Stg
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpPreset('front')}
+                title="Vedere din față (Sud)"
+                className={`rounded-lg px-1.5 py-1 transition-colors ${preset === 'front' ? 'bg-teal-700 text-white' : 'text-stone-600 hover:bg-stone-100'}`}
+              >
+                Față
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpPreset('right')}
+                title="Vedere din dreapta (Est)"
+                className={`rounded-lg px-1.5 py-1 transition-colors ${preset === 'right' ? 'bg-teal-700 text-white' : 'text-stone-600 hover:bg-stone-100'}`}
+              >
+                Dr
+              </button>
             </div>
           ) : null}
 

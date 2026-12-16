@@ -25,6 +25,7 @@ export const isTyping = (t: EventTarget | null): boolean =>
 
 export type Gesture =
   | { type: 'pan'; startX: number; startY: number; view: View }
+  | { type: 'marquee'; startX: number; startY: number; startWorld: Pt; active: boolean }
   | { type: 'node'; nodeId: string; startX: number; startY: number; active: boolean }
   | { type: 'opening'; openingId: string; startX: number; startY: number; active: boolean }
   | {

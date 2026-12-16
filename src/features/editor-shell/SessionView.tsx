@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { APP_NAME, APP_VERSION_LABEL } from '@/lib/app-info';
 import { dashboardHref } from '@/lib/asset';
 import { readAutosavePrefs } from '@/lib/autosave-prefs';
@@ -58,6 +58,29 @@ export function SessionView({
   const state = useSessionState(session);
   const [renaming, setRenaming] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [undoToast, setUndoToast] = useState<{ id: number; label: string } | null>(null);
+  const lastHistoryRef = useRef<number>(state?.historySize ?? 0);
+
+  // Toast discret cu buton rapid „Anulează” când utilizatorul face o editare nouă (ex. ștergere, duplicare)
+  useEffect(() => {
+    lastHistoryRef.current = session.getState().historySize;
+    let hideTimer: number | null = null;
+    const unsub = session.subscribe(() => {
+      const s = session.getState();
+      if (s.historySize > lastHistoryRef.current && s.undoLabel) {
+        setUndoToast({ id: Date.now(), label: s.undoLabel });
+        if (hideTimer !== null) window.clearTimeout(hideTimer);
+        hideTimer = window.setTimeout(() => setUndoToast(null), 4000);
+      } else if (s.historySize < lastHistoryRef.current) {
+        setUndoToast(null);
+      }
+      lastHistoryRef.current = s.historySize;
+    });
+    return () => {
+      unsub();
+      if (hideTimer !== null) window.clearTimeout(hideTimer);
+    };
+  }, [session]);
 
   const name = state?.doc.name;
   const projectId = state?.projectId;
@@ -363,6 +386,36 @@ export function SessionView({
           }}
           onClose={() => setRenaming(false)}
         />
+      ) : null}
+
+      {undoToast && state.canUndo ? (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="undo-toast"
+          className="fixed bottom-10 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-stone-700/80 bg-stone-900/95 px-3.5 py-1.5 text-xs text-white shadow-xl backdrop-blur-md"
+        >
+          <span className="max-w-[16rem] truncate font-medium">{undoToast.label}</span>
+          <button
+            type="button"
+            onClick={() => {
+              session.undo();
+              setUndoToast(null);
+            }}
+            data-testid="undo-toast-btn"
+            className="rounded-full bg-teal-600 px-2.5 py-0.5 text-[11px] font-semibold text-white transition-colors hover:bg-teal-500"
+          >
+            Anulează
+          </button>
+          <button
+            type="button"
+            onClick={() => setUndoToast(null)}
+            aria-label="Închide notificarea"
+            className="text-stone-400 hover:text-white"
+          >
+            ✕
+          </button>
+        </div>
       ) : null}
 
       {paletteOpen ? (

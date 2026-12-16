@@ -288,6 +288,7 @@ export function CustomFurnitureStudio({
   session,
   state,
   initialObjectId = null,
+  selectedWallInfo = null,
   onPlacedInPlan,
   renderPreview,
   genId = newId,
@@ -295,6 +296,7 @@ export function CustomFurnitureStudio({
   session: ProjectSession;
   state: SessionState;
   initialObjectId?: string | null;
+  selectedWallInfo?: { lengthMm: number; heightMm: number } | null;
   onPlacedInPlan: (objectId: string, goToPlan: boolean) => void;
   renderPreview: (props: CustomPreviewProps) => ReactNode;
   genId?: () => string;
@@ -1579,6 +1581,35 @@ export function CustomFurnitureStudio({
                   La redimensionare, plăcile se repoziționează proporțional păstrând exact grosimea
                   reală (ex. 18 mm rămâne 18 mm).
                 </p>
+                {selectedWallInfo && editable ? (
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    className="w-full"
+                    data-testid="custom-fit-selected-wall"
+                    onClick={() => {
+                      const targetW = Math.max(
+                        300,
+                        Math.min(6000, Math.round(selectedWallInfo.lengthMm - 20)),
+                      );
+                      const targetH = Math.max(
+                        300,
+                        Math.min(6000, Math.round(selectedWallInfo.heightMm - 50)),
+                      );
+                      mutateAssembly((cur) =>
+                        resizeAssemblySmart(cur, { widthMm: targetW, heightMm: targetH }),
+                      );
+                      setFeedback({
+                        tone: 'success',
+                        text: `Dimensiuni potrivite pe peretele selectat (${targetW} × ${targetH} mm, cu toleranță montaj).`,
+                      });
+                    }}
+                  >
+                    <IconRuler size={12} />
+                    Potrivește pe peretele selectat (
+                    {Math.max(300, Math.round(selectedWallInfo.lengthMm - 20))} mm)
+                  </Button>
+                ) : null}
                 <LiveMmInput
                   label="Lățime totală"
                   value={assembly.size.widthMm}

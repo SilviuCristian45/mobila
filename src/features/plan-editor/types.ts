@@ -2,7 +2,18 @@ import type { Pt, Room } from '@/domain';
 
 export type SelectionKind = 'node' | 'wall' | 'room' | 'opening';
 export type Selection = { kind: SelectionKind; id: string } | null;
-export type Tool = 'select' | 'wall' | 'measure';
+export type Tool = 'select' | 'wall' | 'measure' | 'eyedropper';
+
+export interface SmartGuide {
+  from: Pt;
+  to: Pt;
+  kind: 'align' | 'wall';
+}
+
+export interface MarqueeRect {
+  a: Pt;
+  b: Pt;
+}
 
 export interface MeasureDraft {
   a: Pt;

@@ -17,10 +17,12 @@ import {
 import { formatAreaM2, formatLength } from '@/lib/format';
 import type {
   Drag,
+  MarqueeRect,
   PlacementGhost,
   RoomSide,
   Selection,
   SelectionKind,
+  SmartGuide,
   Tool,
   WallDraft,
 } from './types';
@@ -85,6 +87,8 @@ interface Props {
   clearanceZones?: readonly ClearanceZone[];
   underlay?: PlanUnderlay | null;
   measureLine?: { a: Pt; b: Pt } | null;
+  smartGuides?: readonly SmartGuide[];
+  marquee?: MarqueeRect | null;
   onEditDimension?: (target: {
     wallId: string;
     roomId?: string;
@@ -380,6 +384,8 @@ export function PlanCanvas({
   clearanceZones = [],
   underlay = null,
   measureLine = null,
+  smartGuides = [],
+  marquee = null,
   onEditDimension,
   handlers,
 }: Props) {
@@ -893,6 +899,43 @@ export function PlanCanvas({
               testId="room-ghost-label"
             />
           </g>
+        ) : null}
+
+        {/* Smart Guides (linii de aliniere la mutarea obiectelor) */}
+        {smartGuides.length > 0 ? (
+          <g pointerEvents="none" data-testid="smart-guides-layer">
+            {smartGuides.map((g, i) => (
+              <line
+                key={i}
+                x1={g.from.x}
+                y1={g.from.y}
+                x2={g.to.x}
+                y2={g.to.y}
+                stroke={g.kind === 'wall' ? '#0f766e' : '#d946ef'}
+                strokeWidth={1.3}
+                strokeDasharray="5 4"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+          </g>
+        ) : null}
+
+        {/* Chenar selecție multiplă (Shift + Drag pe fundal) */}
+        {marquee ? (
+          <rect
+            x={Math.min(marquee.a.x, marquee.b.x)}
+            y={Math.min(marquee.a.y, marquee.b.y)}
+            width={Math.abs(marquee.b.x - marquee.a.x)}
+            height={Math.abs(marquee.b.y - marquee.a.y)}
+            fill="#0f766e"
+            fillOpacity={0.12}
+            stroke="#0f766e"
+            strokeWidth={1.5}
+            strokeDasharray="6 3"
+            vectorEffect="non-scaling-stroke"
+            pointerEvents="none"
+            data-testid="marquee-rect"
+          />
         ) : null}
 
         {/* previzualizarea peretelui nou */}

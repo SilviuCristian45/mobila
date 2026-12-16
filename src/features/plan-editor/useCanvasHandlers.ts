@@ -28,7 +28,17 @@ import {
 import type { ProjectSession } from '@/state/session';
 import type { CanvasHandlers } from './PlanCanvas';
 import { DRAG_THRESHOLD_PX, OPENING_STEP_MM, SNAP_RADIUS_PX, type Gesture } from './editorSupport';
-import type { Drag, MeasureDraft, Notice, RoomPreset, Selection, Tool, WallDraft } from './types';
+import type {
+  Drag,
+  MarqueeRect,
+  MeasureDraft,
+  Notice,
+  RoomPreset,
+  Selection,
+  SmartGuide,
+  Tool,
+  WallDraft,
+} from './types';
 import { constrainOrtho, nearestNode, snapToGrid, toWorld, type View } from './view';
 
 export interface CanvasHandlersContext {
@@ -61,6 +71,9 @@ export interface CanvasHandlersContext {
   gesture: MutableRefObject<Gesture | null>;
   dragRef: MutableRefObject<Drag | null>;
   setDrag: (d: Drag | null) => void;
+  setSmartGuides?: (g: SmartGuide[]) => void;
+  setMarquee?: (m: MarqueeRect | null) => void;
+  onEyedropperPick?: (kind: 'room' | 'wall' | 'object', id: string) => void;
 }
 
 export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
@@ -94,6 +107,9 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
     gesture,
     dragRef,
     setDrag,
+    setSmartGuides,
+    setMarquee,
+    onEyedropperPick,
   } = ctx;
   const worldOf = (e: { clientX: number; clientY: number }) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -198,6 +214,20 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
       }
       if (tool === 'measure' && e.button === 0) return measureToolClick(e);
       if (tool === 'wall' && e.button === 0) return wallToolClick(e);
+      if (tool === 'eyedropper' && e.button === 0) return;
+      if (e.shiftKey && e.button === 0 && setMarquee) {
+        const startWorld = worldOf(e);
+        gesture.current = {
+          type: 'marquee',
+          startX: e.clientX,
+          startY: e.clientY,
+          startWorld,
+          active: false,
+        };
+        setMarquee({ a: startWorld, b: startWorld });
+        capture(e);
+        return;
+      }
       setSelection(null);
       onSelectObject?.(null);
       setExtraIds([], null);
@@ -248,6 +278,12 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
       if (placing) return dropGhost();
       if (tool === 'measure') return measureToolClick(e);
       if (tool === 'wall') return wallToolClick(e);
+      if (tool === 'eyedropper') {
+        if (kind === 'room' || kind === 'wall' || kind === 'object') {
+          onEyedropperPick?.(kind, id);
+        }
+        return;
+      }
       setNotice(null);
       if (kind === 'object') {
         setSelection(null);
@@ -341,6 +377,11 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
         });
         return;
       }
+      if (g.type === 'marquee') {
+        g.active = true;
+        setMarquee?.({ a: g.startWorld, b: worldOf(e) });
+        return;
+      }
       if (!g.active && Math.hypot(e.clientX - g.startX, e.clientY - g.startY) < DRAG_THRESHOLD_PX)
         return;
       g.active = true;
@@ -395,11 +436,86 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
       } else if (g.type === 'object') {
         const w = worldOf(e);
         const at = { x: w.x - g.grab.x, y: w.y - g.grab.y };
+        let snapped = e.altKey
+          ? { x: Math.round(at.x), y: Math.round(at.y) }
+          : snapToGrid(at, grid);
+        const guides: SmartGuide[] = [];
+        // Smart Guides: aliniere magnetică (≤ 60 mm) cu alte obiecte de pe același nivel + lipire de pereți
+        if (!e.altKey && !g.groupIds) {
+          const SNAP_TOL = 60;
+          const others = Object.values(doc.objects).filter(
+            (o) =>
+              o.id !== g.objectId && (!activeLevelId || !o.levelId || o.levelId === activeLevelId),
+          );
+          let bestDx = SNAP_TOL + 1;
+          let snapXGuide: SmartGuide | null = null;
+          let bestDy = SNAP_TOL + 1;
+          let snapYGuide: SmartGuide | null = null;
+          for (const other of others) {
+            const dx = Math.abs(snapped.x - other.position.x);
+            if (dx < bestDx) {
+              bestDx = dx;
+              snapXGuide = {
+                from: { x: other.position.x, y: Math.min(snapped.y, other.position.y) - 200 },
+                to: { x: other.position.x, y: Math.max(snapped.y, other.position.y) + 200 },
+                kind: 'align',
+              };
+            }
+            const dy = Math.abs(snapped.y - other.position.y);
+            if (dy < bestDy) {
+              bestDy = dy;
+              snapYGuide = {
+                from: { x: Math.min(snapped.x, other.position.x) - 200, y: other.position.y },
+                to: { x: Math.max(snapped.x, other.position.x) + 200, y: other.position.y },
+                kind: 'align',
+              };
+            }
+          }
+          if (snapXGuide) {
+            snapped = { ...snapped, x: snapXGuide.from.x };
+            guides.push(snapXGuide);
+          }
+          if (snapYGuide) {
+            snapped = { ...snapped, y: snapYGuide.from.y };
+            guides.push(snapYGuide);
+          }
+          // Magnetic wall-snap: dacă centrul obiectului e foarte aproape de fața unui perete, lipește-l curat
+          const movingObj = doc.objects[g.objectId];
+          if (movingObj) {
+            const halfDepth =
+              movingObj.rotationDeg % 180 === 0
+                ? movingObj.size.depthMm / 2
+                : movingObj.size.widthMm / 2;
+            const walls = Object.values(doc.walls).filter(
+              (wall) => !activeLevelId || wall.levelId === activeLevelId,
+            );
+            for (const wall of walls) {
+              const frame = wallFrame(doc, wall);
+              const rel = { x: snapped.x - frame.start.x, y: snapped.y - frame.start.y };
+              const along = dot(rel, frame.d);
+              if (along < 0 || along > frame.length) continue;
+              const perp = dot(rel, frame.nL);
+              const desiredDist = wall.thicknessMm / 2 + halfDepth;
+              const sign = perp >= 0 ? 1 : -1;
+              const gap = Math.abs(Math.abs(perp) - desiredDist);
+              if (gap <= SNAP_TOL) {
+                const targetPerp = sign * desiredDist;
+                snapped = {
+                  x: Math.round(frame.start.x + frame.d.x * along + frame.nL.x * targetPerp),
+                  y: Math.round(frame.start.y + frame.d.y * along + frame.nL.y * targetPerp),
+                };
+                guides.push({ from: frame.start, to: frame.end, kind: 'wall' });
+                break;
+              }
+            }
+          }
+        }
+        setSmartGuides?.(guides);
         setDrag({
           kind: 'object',
           objectId: g.objectId,
           groupIds: g.groupIds,
-          to: e.altKey ? { x: Math.round(at.x), y: Math.round(at.y) } : snapToGrid(at, grid),
+          to: snapped,
         });
       } else {
         const o = doc.openings[g.openingId];
@@ -414,9 +530,35 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
         setDrag({ kind: 'opening', openingId: g.openingId, offsetMm: offset });
       }
     },
-    onUp: () => {
+    onUp: (e) => {
       const g = gesture.current;
       gesture.current = null;
+      setSmartGuides?.([]);
+      if (g?.type === 'marquee') {
+        const endWorld = worldOf(e);
+        setMarquee?.(null);
+        if (!g.active) return;
+        const minX = Math.min(g.startWorld.x, endWorld.x);
+        const maxX = Math.max(g.startWorld.x, endWorld.x);
+        const minY = Math.min(g.startWorld.y, endWorld.y);
+        const maxY = Math.max(g.startWorld.y, endWorld.y);
+        const inside = Object.values(doc.objects)
+          .filter(
+            (o) =>
+              (!activeLevelId || !o.levelId || o.levelId === activeLevelId) &&
+              o.position.x >= minX &&
+              o.position.x <= maxX &&
+              o.position.y >= minY &&
+              o.position.y <= maxY,
+          )
+          .map((o) => o.id);
+        if (inside.length > 0) {
+          setSelection(null);
+          onSelectObject?.(inside[0]!);
+          setExtraIds(inside.slice(1), inside[0]!);
+        }
+        return;
+      }
       if (!g || g.type === 'pan') return;
       const finished = dragRef.current;
       setDrag(null);
@@ -481,6 +623,8 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
     onCancel: () => {
       gesture.current = null;
       setDrag(null);
+      setSmartGuides?.([]);
+      setMarquee?.(null);
     },
   };
   return handlers;

@@ -13,13 +13,15 @@ export function PlanHint({
 }) {
   const text = placing
     ? 'Click pe plan pentru a plasa · R rotește · Esc anulează'
-    : tool === 'measure'
-      ? 'Riglă liberă: click pentru punctul A, apoi click pentru punctul B · Esc închide'
-      : tool === 'wall'
-        ? drawing
-          ? 'Click pentru capătul peretelui · Esc oprește desenarea'
-          : 'Click pe un nod sau punct din grilă pentru începutul peretelui'
-        : 'Trage camere din panoul stâng · Drag pe fundal: pan · Scroll: zoom · Săgeți: mutare';
+    : tool === 'eyedropper'
+      ? 'Pipetă materiale: click pe cameră/perete/obiect pentru a copia sau aplica finisajul · Esc închide'
+      : tool === 'measure'
+        ? 'Riglă liberă: click pentru punctul A, apoi click pentru punctul B · Esc închide'
+        : tool === 'wall'
+          ? drawing
+            ? 'Click pentru capăt sau tastează lungimea + Enter · Alt = unghi liber · Esc oprește'
+            : 'Click pe un nod sau punct din grilă pentru începutul peretelui'
+          : 'Trage camere din panoul stâng · Shift+Drag: selecție chenar · Click-dreapta: meniu · Săgeți: mutare';
 
   return (
     <p

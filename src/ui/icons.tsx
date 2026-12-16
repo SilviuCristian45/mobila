@@ -472,3 +472,28 @@ export function IconSolar(p: IconProps) {
     </Svg>
   );
 }
+
+export function IconEyedropper(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="m19 5-2-2-4.5 4.5-1.5-1.5-1.5 1.5 1.5 1.5L4 16v4h4l7-7 1.5 1.5 1.5-1.5-1.5-1.5L19 5Z" />
+    </Svg>
+  );
+}
+
+export function IconCamera(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4 7h3l2-2h6l2 2h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </Svg>
+  );
+}
+
+export function IconCheck(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="m5 12 5 5L20 7" />
+    </Svg>
+  );
+}

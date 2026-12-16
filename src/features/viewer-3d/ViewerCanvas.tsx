@@ -71,6 +71,18 @@ const EXTERIOR_RECIPES = new Set([
   'mep-meter-box',
 ]);
 
+export type CameraPreset3D = 'perspective' | 'top' | 'front' | 'back' | 'left' | 'right';
+
+export interface CameraBookmarkPose {
+  position: [number, number, number];
+  target: [number, number, number];
+}
+
+export interface CameraControllerHandle {
+  getPose: () => CameraBookmarkPose | null;
+  setPose: (pose: CameraBookmarkPose) => void;
+}
+
 export interface SceneStats {
   walls: number;
   floors: number;
@@ -80,8 +92,12 @@ export interface SceneStats {
 interface Props {
   scene: SceneDescription;
   resetNonce: number;
-  /** Vederea la care revine camera la fiecare `resetNonce` nou: perspectivă din colț sau de sus. */
-  preset?: 'perspective' | 'top';
+  /** Vederea la care revine camera la fiecare `resetNonce` nou: perspectivă, de sus sau fețe cardinale (ViewCube). */
+  preset?: CameraPreset3D;
+  /** Handle opțional pentru salvarea și restaurarea cadrelor favorite (Camera Bookmarks). */
+  cameraHandleRef?: React.MutableRefObject<CameraControllerHandle | null>;
+  /** Raportează obiectul aflat sub cursor (Hover Tooltip 3D). */
+  onHoverObject?: (id: string | null) => void;
   /** Pereții se desenează tăiați la o fracțiune din înălțime, ca interiorul să se vadă din față sau de sus. */
   cutaway?: boolean;
   /** La fiecare valoare nouă, camera se mută pe obiectul selectat (distanța și direcția rămân). */
@@ -156,7 +172,11 @@ function WalkthroughMover({
     }
     const down = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+      if (
+        ['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(
+          k,
+        )
+      ) {
         keys.current.add(k);
         invalidate();
       }
@@ -183,7 +203,8 @@ function WalkthroughMover({
     const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
     const move = new THREE.Vector3();
     if (keys.current.has('w') || keys.current.has('arrowup')) move.addScaledVector(forward, speed);
-    if (keys.current.has('s') || keys.current.has('arrowdown')) move.addScaledVector(forward, -speed);
+    if (keys.current.has('s') || keys.current.has('arrowdown'))
+      move.addScaledVector(forward, -speed);
     if (keys.current.has('d') || keys.current.has('arrowright')) move.addScaledVector(right, speed);
     if (keys.current.has('a') || keys.current.has('arrowleft')) move.addScaledVector(right, -speed);
     if (keys.current.has('e')) move.y += speed * 0.7;
@@ -205,6 +226,8 @@ function Scene({
   scene,
   resetNonce,
   preset = 'perspective',
+  cameraHandleRef,
+  onHoverObject,
   cutaway = false,
   focusNonce = 0,
   onStats,
@@ -321,10 +344,28 @@ function Scene({
     const prev = framed.current;
     if (!prev || prev.nonce !== resetNonce || (has && !prev.hadBounds)) {
       const aspect = size.width / size.height;
-      const p =
+      const base =
         preset === 'top'
           ? topCamera(objects.bounds, FOV, aspect)
           : frameCamera(objects.bounds, FOV, aspect);
+      let p = base;
+      if (preset === 'front' || preset === 'back' || preset === 'left' || preset === 'right') {
+        const [tx, ty, tz] = base.target;
+        const dist = Math.max(
+          4,
+          Math.hypot(base.position[0] - tx, base.position[1] - ty, base.position[2] - tz),
+        );
+        const h = ty + dist * 0.28;
+        const pos: [number, number, number] =
+          preset === 'front'
+            ? [tx, h, tz + dist]
+            : preset === 'back'
+              ? [tx, h, tz - dist]
+              : preset === 'right'
+                ? [tx + dist, h, tz]
+                : [tx - dist, h, tz];
+        p = { ...base, position: pos };
+      }
       applyPose(camera as THREE.PerspectiveCamera, p);
       const c = controls.current;
       if (c) {
@@ -338,6 +379,37 @@ function Scene({
     // size: citit doar la momentul încadrării; redimensionarea nu trebuie să mute camera
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [objects, resetNonce, measured]);
+
+  // Expune getPose / setPose pentru Camera Bookmarks
+  useEffect(() => {
+    if (!cameraHandleRef) return;
+    cameraHandleRef.current = {
+      getPose: () => {
+        const c = controls.current;
+        if (!c) return null;
+        const cam = camera as THREE.PerspectiveCamera;
+        return {
+          position: [cam.position.x, cam.position.y, cam.position.z],
+          target: [c.target.x, c.target.y, c.target.z],
+        };
+      },
+      setPose: (pose) => {
+        const cam = camera as THREE.PerspectiveCamera;
+        cam.position.set(...pose.position);
+        cam.lookAt(...pose.target);
+        cam.updateProjectionMatrix();
+        const c = controls.current;
+        if (c) {
+          c.target.set(...pose.target);
+          c.update();
+        }
+        invalidate();
+      },
+    };
+    return () => {
+      cameraHandleRef.current = null;
+    };
+  }, [cameraHandleRef, camera, invalidate]);
 
   // „Centrează pe selecție”: ținta camerei trece pe obiect, camera se mută cu aceeași deplasare (distanța rămâne)
   const focused = useRef(focusNonce);
@@ -563,7 +635,11 @@ function Scene({
         args={[theme === 'dark' ? sun.backgroundDark : sun.backgroundLight]}
       />
       <hemisphereLight
-        args={[sun.skyColor, sun.groundColor, theme === 'dark' ? sun.hemiIntensity * 0.85 : sun.hemiIntensity]}
+        args={[
+          sun.skyColor,
+          sun.groundColor,
+          theme === 'dark' ? sun.hemiIntensity * 0.85 : sun.hemiIntensity,
+        ]}
       />
       <directionalLight
         position={sunPos}
@@ -688,6 +764,15 @@ function Scene({
                 e.stopPropagation();
                 onSelectObject?.(o.id);
               }}
+              onPointerOver={(e) => {
+                if (gizmoDragging) return;
+                e.stopPropagation();
+                onHoverObject?.(o.id);
+              }}
+              onPointerOut={(e) => {
+                e.stopPropagation();
+                onHoverObject?.(null);
+              }}
             />
           );
         })}
@@ -707,7 +792,9 @@ function Scene({
             selected.position[2] + (activeDelta ? activeDelta.dz / 1000 : 0),
           ]}
           rotation={[0, selected.rotationY, 0]}
-          scale={activeScale ? [activeScale.scaleX, activeScale.scaleY, activeScale.scaleZ] : [1, 1, 1]}
+          scale={
+            activeScale ? [activeScale.scaleX, activeScale.scaleY, activeScale.scaleZ] : [1, 1, 1]
+          }
         >
           <lineBasicMaterial color={SELECT_COLOR} depthTest={false} />
         </lineSegments>

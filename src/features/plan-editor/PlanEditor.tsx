@@ -8,6 +8,7 @@ import {
   addRectRoom,
   addWall,
   analyzeMepNetworks,
+  applyFinish,
   auditProject,
   classifyObjectLayer,
   footprintOfObject,
@@ -24,6 +25,7 @@ import {
   updateObject,
   updateOpening,
   withNodePositions,
+  type Finish,
   type ObjectLayer,
   type OpeningType,
   type ProjectDocument,
@@ -41,7 +43,9 @@ import { ConfirmDialog } from '@/ui/ConfirmDialog';
 import { Alert } from '@/ui/feedback';
 import {
   IconCatalog,
+  IconCheck,
   IconCopy,
+  IconEyedropper,
   IconFit,
   IconMinus,
   IconPanelRight,
@@ -69,11 +73,13 @@ import { STATUS_TONE_CLASS, selectionAnnouncement, sessionStatusLine } from './p
 import { EXTERIOR_ZONE_PRESETS, ROOM_PRESETS, orient } from './roomPresets';
 import type {
   Drag,
+  MarqueeRect,
   MeasureDraft,
   Notice,
   RoomPreset,
   Selection,
   SelectionKind,
+  SmartGuide,
   Tool,
   WallDraft,
 } from './types';
@@ -193,6 +199,17 @@ export function PlanEditor({
   );
   const [toolRaw, setToolRaw] = useState<Tool>('select');
   const [ortho, setOrtho] = useState(true);
+  const [smartGuides, setSmartGuides] = useState<SmartGuide[]>([]);
+  const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
+  const [copiedFinish, setCopiedFinish] = useState<Finish | null>(null);
+  const [wallTypedLen, setWallTypedLen] = useState('');
+  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('rc:onboarding-done') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [drag, setDragState] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const setDrag = useCallback((d: Drag | null) => {
@@ -565,6 +582,121 @@ export function PlanEditor({
     setNotice,
   });
 
+  const onEyedropperPick = useCallback(
+    (kind: 'room' | 'wall' | 'object', id: string) => {
+      if (!editable) return;
+      if (!copiedFinish) {
+        const assignment = Object.values(doc.finishAssignments).find((a) => {
+          if (kind === 'room') return a.target.kind === 'roomFloor' && a.target.roomId === id;
+          if (kind === 'wall') return a.target.kind === 'wallSide' && a.target.wallId === id;
+          return a.target.kind === 'objectSlot' && a.target.objectId === id;
+        });
+        const mat = assignment ? doc.catalogSnapshot.finishes[assignment.finishId] : undefined;
+        if (!mat) {
+          setNotice({
+            tone: 'info',
+            text: 'Elementul ales nu are încă un finisaj aplicat. Aplică întâi un material din panoul Materiale.',
+          });
+          return;
+        }
+        setCopiedFinish(mat);
+        setNotice({
+          tone: 'info',
+          text: `Pipetă: am copiat „${mat.name.ro}”. Dă click pe altă cameră, perete sau obiect ca să-l aplici.`,
+        });
+        return;
+      }
+      const target =
+        kind === 'room'
+          ? ({ kind: 'roomFloor', roomId: id } as const)
+          : kind === 'wall'
+            ? ({ kind: 'wallSide', wallId: id, side: 'left' } as const)
+            : ({ kind: 'objectSlot', objectId: id, slot: 'body' } as const);
+      const ok = runNotice(`Aplică „${copiedFinish.name.ro}”`, (d) => {
+        const r = applyFinish(d, copiedFinish, target, genId);
+        return r.ok ? { ok: true, value: r.value.doc } : r;
+      });
+      if (ok) {
+        setNotice({ tone: 'success', text: `Am aplicat „${copiedFinish.name.ro}”.` });
+      }
+    },
+    [editable, copiedFinish, doc, runNotice, genId],
+  );
+
+  // Tastare directă a lungimii în timp ce tragi un perete (W) + scurtătura I pentru Pipetă
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      if (shortcuts && editable && e.key.toLowerCase() === 'i' && tool !== 'wall') {
+        e.preventDefault();
+        setTool(tool === 'eyedropper' ? 'select' : 'eyedropper');
+        return;
+      }
+      if (tool !== 'wall' || !draft || !editable) return;
+      if (/^[0-9.,]$/.test(e.key)) {
+        e.preventDefault();
+        setWallTypedLen((prev) => (prev.length < 8 ? prev + e.key : prev));
+      } else if (e.key === 'Backspace' && wallTypedLen.length > 0) {
+        e.preventDefault();
+        setWallTypedLen((prev) => prev.slice(0, -1));
+      } else if (e.key === 'Enter' && wallTypedLen.length > 0) {
+        e.preventDefault();
+        const raw = Number(wallTypedLen.replace(',', '.'));
+        setWallTypedLen('');
+        if (!Number.isFinite(raw) || raw <= 0) return;
+        const u = doc.settings.displayUnit;
+        const targetMm = Math.round(u === 'm' ? raw * 1000 : u === 'cm' ? raw * 10 : raw);
+        if (targetMm < 100) return;
+        const dx = draft.to.x - draft.from.x;
+        const dy = draft.to.y - draft.from.y;
+        const len = Math.hypot(dx, dy);
+        const ux = len > 1 ? dx / len : 1;
+        const uy = len > 1 ? dy / len : 0;
+        const endPt = {
+          x: Math.round(draft.from.x + ux * targetMm),
+          y: Math.round(draft.from.y + uy * targetMm),
+        };
+        let wallId: string | null = null;
+        const ok = runNotice('Adaugă perete', (d) => {
+          const r = addWall(d, draft.start, endPt, genId, { levelId: activeLevelId });
+          if (!r.ok) return r;
+          wallId = r.value.wallId;
+          return { ok: true, value: r.value.doc };
+        });
+        if (!ok || !wallId) return;
+        const created = session.getState().doc.walls[wallId];
+        setSelection({ kind: 'wall', id: wallId });
+        if (created) {
+          const n = session.getState().doc.nodes[created.endNodeId];
+          if (n) {
+            setDraft({
+              start: { nodeId: n.id },
+              from: { x: n.x, y: n.y },
+              to: { x: n.x, y: n.y },
+              snapNodeId: n.id,
+            });
+          }
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    shortcuts,
+    editable,
+    tool,
+    draft,
+    wallTypedLen,
+    doc.settings.displayUnit,
+    runNotice,
+    genId,
+    activeLevelId,
+    session,
+    setTool,
+  ]);
+
   // ───────────── gesturi cu pointerul ─────────────
   const handlers = useCanvasHandlers({
     svgRef,
@@ -596,6 +728,9 @@ export function PlanEditor({
     gesture,
     dragRef,
     setDrag,
+    setSmartGuides,
+    setMarquee,
+    onEyedropperPick,
   });
 
   // ───────────── tastatură ─────────────
@@ -904,6 +1039,8 @@ export function PlanEditor({
               clearanceZones={visibleClearanceZones}
               underlay={underlay}
               measureLine={measure ? { a: measure.a, b: measure.b } : null}
+              smartGuides={smartGuides}
+              marquee={marquee}
               onEditDimension={(target) => {
                 if (!editable) return;
                 const u = doc.settings.displayUnit;
@@ -1199,12 +1336,61 @@ export function PlanEditor({
                     {ortho ? 'Orto 90°: ON' : 'Orto 90°: OFF'}
                   </button>
                   <span className="hidden text-[11px] text-stone-500 sm:inline">
-                    {ortho ? '· Ține Alt pt. unghi liber' : '· Ține Shift pt. drept'}
+                    {wallTypedLen ? (
+                      <strong
+                        className="rounded bg-teal-50 px-1.5 py-0.5 font-mono text-teal-900"
+                        data-testid="wall-typed-length"
+                      >
+                        Lungime: {wallTypedLen} {doc.settings.displayUnit} (Enter)
+                      </strong>
+                    ) : ortho ? (
+                      '· Tastează lungimea + Enter · Alt = liber'
+                    ) : (
+                      '· Tastează lungimea + Enter · Shift = drept'
+                    )}
                   </span>
                   <Button
                     size="xs"
                     variant="ghost"
-                    onClick={() => setTool('select')}
+                    onClick={() => {
+                      setWallTypedLen('');
+                      setTool('select');
+                    }}
+                    className="rounded-full text-stone-500"
+                  >
+                    Încheie (Esc)
+                  </Button>
+                </div>
+              ) : null}
+
+              {tool === 'eyedropper' && editable ? (
+                <div
+                  className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full border border-amber-300 bg-surface/95 px-3 py-1.5 text-xs font-medium text-stone-800 shadow-md backdrop-blur-md"
+                  data-testid="eyedropper-pill"
+                >
+                  <span className="inline-flex items-center gap-1 text-amber-900">
+                    <IconEyedropper size={13} />
+                    {copiedFinish
+                      ? `Pipetă: „${copiedFinish.name.ro}”`
+                      : 'Pipetă: click pe o cameră/perete/obiect pentru a copia finisajul'}
+                  </span>
+                  {copiedFinish ? (
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => setCopiedFinish(null)}
+                      className="rounded-full"
+                    >
+                      Alege altul
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => {
+                      setCopiedFinish(null);
+                      setTool('select');
+                    }}
                     className="rounded-full text-stone-500"
                   >
                     Încheie (Esc)
@@ -1343,9 +1529,72 @@ export function PlanEditor({
               ) : null}
             </div>
 
-            {/* Floating Bottom Bar: Micro-Hint (stânga) + Zoom & Scurtături Pill (dreapta/centru) */}
+            {/* Floating Bottom Bar: Onboarding Checklist + Micro-Hint (stânga) + Zoom & Scurtături Pill (dreapta/centru) */}
             <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex flex-wrap items-end justify-between gap-2">
-              <PlanHint placing={placing !== null} tool={tool} drawing={draft !== null} />
+              <div className="flex flex-col items-start gap-2">
+                {editable &&
+                !onboardingDismissed &&
+                (Object.keys(doc.rooms).length === 0 ||
+                  Object.keys(doc.openings).length === 0 ||
+                  Object.keys(doc.objects).length === 0) ? (
+                  <div
+                    className="pointer-events-auto w-60 rounded-2xl border border-stone-200/90 bg-surface/95 p-2.5 text-[11px] shadow-md backdrop-blur-md"
+                    data-testid="onboarding-checklist"
+                  >
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="font-semibold text-stone-800">Ghid rapid proiect</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOnboardingDismissed(true);
+                          try {
+                            localStorage.setItem('rc:onboarding-done', '1');
+                          } catch {
+                            /* fără stocare */
+                          }
+                        }}
+                        aria-label="Ascunde ghidul rapid"
+                        className="rounded p-0.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                      >
+                        <IconX size={12} />
+                      </button>
+                    </div>
+                    <ul className="space-y-1 text-stone-600">
+                      {[
+                        {
+                          done: Object.keys(doc.rooms).length > 0,
+                          label: 'Adaugă o cameră din panoul stâng',
+                        },
+                        {
+                          done: Object.keys(doc.openings).length > 0,
+                          label: 'Pune o ușă sau fereastră pe un perete',
+                        },
+                        {
+                          done: Object.keys(doc.objects).length > 0,
+                          label: 'Adaugă mobilier din Catalog',
+                        },
+                      ].map((step) => (
+                        <li
+                          key={step.label}
+                          className={`flex items-center gap-1.5 ${step.done ? 'text-stone-400 line-through' : 'text-stone-700'}`}
+                        >
+                          <span
+                            className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border ${
+                              step.done
+                                ? 'border-teal-600 bg-teal-600 text-white'
+                                : 'border-stone-300'
+                            }`}
+                          >
+                            {step.done ? <IconCheck size={9} /> : null}
+                          </span>
+                          <span>{step.label}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                <PlanHint placing={placing !== null} tool={tool} drawing={draft !== null} />
+              </div>
 
               <div className="pointer-events-auto ml-auto flex flex-wrap items-center gap-1 rounded-full border border-stone-200/90 bg-surface/92 px-2 py-1 text-xs shadow-md backdrop-blur-md">
                 <button

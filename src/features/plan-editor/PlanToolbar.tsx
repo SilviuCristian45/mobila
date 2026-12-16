@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   IconCatalog,
   IconCursor,
+  IconEyedropper,
   IconKeyboard,
   IconLayers,
   IconMaterials,
@@ -93,6 +94,18 @@ export function PlanToolbar({
         className={railBtn(tool === 'measure')}
       >
         <IconRuler size={17} />
+      </button>
+      <button
+        type="button"
+        aria-pressed={tool === 'eyedropper'}
+        aria-label="Pipetă materiale (I)"
+        title="Copiază și aplică finisaje cu 1 click (I)"
+        disabled={!editable}
+        onClick={() => setTool(tool === 'eyedropper' ? 'select' : 'eyedropper')}
+        data-testid="tool-eyedropper"
+        className={railBtn(tool === 'eyedropper')}
+      >
+        <IconEyedropper size={17} />
       </button>
 
       <span
