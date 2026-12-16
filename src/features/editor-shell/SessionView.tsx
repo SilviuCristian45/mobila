@@ -10,12 +10,20 @@ import type { ProjectSession, SessionState } from '@/state/session';
 import { Button, buttonClass } from '@/ui/Button';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { Alert } from '@/ui/feedback';
-import { IconArrowLeft, IconDownload, IconPencil, IconRedo, IconUndo } from '@/ui/icons';
+import {
+  IconArrowLeft,
+  IconDownload,
+  IconPencil,
+  IconRedo,
+  IconSearch,
+  IconUndo,
+} from '@/ui/icons';
 import { NameDialog } from '@/ui/NameDialog';
 import { ThemeToggle } from '@/ui/ThemeToggle';
 import { AutosaveControl } from './AutosaveControl';
 import { BackupReminder } from './BackupReminder';
 import { CloudBackupControl } from './CloudBackupControl';
+import { CommandPalette, type CommandPaletteActions } from './CommandPalette';
 import { SaveIndicator } from './SaveIndicator';
 import { exportBackupFile, SessionBanners } from './SessionBanners';
 
@@ -37,15 +45,19 @@ export function SessionView({
   takeOver,
   workspace,
   headerCenter,
+  paletteActions,
 }: {
   session: ProjectSession;
   takeOver: () => Promise<void>;
   workspace?: WorkspaceRenderer;
   /** Control segmentat de moduri afișat în centrul barei de sus (compus în `app/`). */
   headerCenter?: ReactNode;
+  /** Acțiuni opționale expuse în Command Palette (Ctrl+K). */
+  paletteActions?: CommandPaletteActions;
 }) {
   const state = useSessionState(session);
   const [renaming, setRenaming] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const name = state?.doc.name;
   const projectId = state?.projectId;
@@ -64,6 +76,11 @@ export function SessionView({
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       const k = e.key.toLowerCase();
+      if (k === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        return;
+      }
       if (k === 's') {
         e.preventDefault();
         void session.flush();
@@ -125,8 +142,10 @@ export function SessionView({
               <IconPencil size={13} />
             </Button>
           </div>
-          <SaveIndicator state={state} />
-          <AutosaveControl session={session} state={state} />
+          <div className="inline-flex items-center gap-1 rounded-full border border-stone-200/80 bg-surface-subtle/70 p-0.5">
+            <SaveIndicator state={state} />
+            <AutosaveControl session={session} state={state} />
+          </div>
         </div>
 
         {/* Centru: Segmented Control pentru moduri (2D / Exterior / Mobilă la comandă / 3D / Buget) */}
@@ -136,8 +155,19 @@ export function SessionView({
           </div>
         ) : null}
 
-        {/* Dreapta: Undo/Redo, Export copie, Temă */}
+        {/* Dreapta: Căutare rapidă (Ctrl+K), Undo/Redo, Backup & Export, Temă */}
         <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Căutare rapidă (Ctrl+K)"
+            title="Caută rapid obiecte, moduri sau acțiuni (Ctrl+K)"
+            data-testid="command-palette-trigger"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-stone-200 bg-surface-subtle px-2 text-xs text-stone-600 transition-colors hover:border-stone-300 hover:bg-surface hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-700"
+          >
+            <IconSearch size={13} />
+            <kbd className="hidden font-mono text-[10px] text-stone-500 2xl:inline">Ctrl+K</kbd>
+          </button>
           <div className="inline-flex items-center rounded-lg border border-stone-200 bg-surface-subtle p-0.5">
             <Button
               variant="ghost"
@@ -168,18 +198,21 @@ export function SessionView({
               <IconRedo size={15} />
             </Button>
           </div>
-          <CloudBackupControl session={session} state={state} />
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => exportBackupFile(session)}
-            data-testid="export-backup"
-            title="Exportă o copie de siguranță .roomcraft.json"
-            className="border-stone-200"
-          >
-            <IconDownload size={14} />
-            <span className="hidden xl:inline">Exportă copie</span>
-          </Button>
+          <div className="inline-flex items-center gap-1 rounded-lg border border-stone-200/80 bg-surface-subtle/60 p-0.5">
+            <CloudBackupControl session={session} state={state} />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => exportBackupFile(session)}
+              data-testid="export-backup"
+              aria-label="Exportă copie .roomcraft.json"
+              title="Exportă o copie de siguranță .roomcraft.json"
+              className="h-7 px-2"
+            >
+              <IconDownload size={14} />
+              <span className="hidden 2xl:inline">Exportă copie</span>
+            </Button>
+          </div>
           <ThemeToggle compact />
         </div>
       </header>
@@ -329,6 +362,15 @@ export function SessionView({
             return r.ok ? null : r.message;
           }}
           onClose={() => setRenaming(false)}
+        />
+      ) : null}
+
+      {paletteOpen ? (
+        <CommandPalette
+          onClose={() => setPaletteOpen(false)}
+          session={session}
+          state={state}
+          actions={paletteActions}
         />
       ) : null}
     </div>

@@ -19,7 +19,7 @@ import { Button } from '@/ui/Button';
 import { ConfirmDialog } from '@/ui/ConfirmDialog';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { Alert, Spinner } from '@/ui/feedback';
-import { IconPlan2D, IconPlus, IconUpload } from '@/ui/icons';
+import { IconPlan2D, IconPlus, IconSearch, IconUpload } from '@/ui/icons';
 import { NameDialog } from '@/ui/NameDialog';
 import { ThemeToggle } from '@/ui/ThemeToggle';
 import { BackupSyncModal } from './BackupSyncModal';
@@ -120,6 +120,8 @@ function ProjectsView({ runtime }: { runtime: ProjectRuntime }) {
   const { state, reload } = useProjectList(manager);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'updated' | 'name' | 'rooms'>('updated');
   const [notice, setNotice] = useState<string | null>(null);
   const [rawNotice, setRawNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(
     null,
@@ -430,40 +432,104 @@ function ProjectsView({ runtime }: { runtime: ProjectRuntime }) {
         </div>
       ) : null}
 
-      {state.phase === 'ready' && state.projects.length > 0 ? (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Lista proiectelor">
-          {state.projects.map((p) => (
-            <li key={`${p.id}:${p.revision}`}>
-              <ErrorBoundary
-                label={`cardul proiectului ${p.id}`}
-                fallback={({ reset }) => (
-                  <article
-                    data-testid="project-card-error"
-                    className="rounded-2xl border border-red-300 bg-red-50 p-5 text-sm text-red-900"
+      {state.phase === 'ready' && state.projects.length > 0
+        ? (() => {
+            const q = searchQuery.trim().toLowerCase();
+            const filtered = state.projects
+              .filter((p) => !q || p.name.toLowerCase().includes(q))
+              .slice()
+              .sort((a, b) => {
+                if (sortBy === 'name') return a.name.localeCompare(b.name, 'ro');
+                if (sortBy === 'rooms') return b.counts.rooms - a.counts.rooms;
+                return b.updatedAt.localeCompare(a.updatedAt);
+              });
+            return (
+              <div className="space-y-4">
+                {state.projects.length >= 2 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="relative flex-1 sm:max-w-xs">
+                      <IconSearch
+                        size={14}
+                        className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-stone-400"
+                      />
+                      <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Caută în proiectele tale…"
+                        aria-label="Caută proiecte după nume"
+                        data-testid="dashboard-search"
+                        className="h-9 w-full rounded-xl border border-stone-200 bg-surface pr-3 pl-8 text-xs text-stone-900 placeholder:text-stone-400 focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2 text-xs text-stone-600">
+                      <label
+                        htmlFor="dashboard-sort"
+                        className="text-[11px] font-medium text-stone-500"
+                      >
+                        Sortare:
+                      </label>
+                      <select
+                        id="dashboard-sort"
+                        value={sortBy}
+                        onChange={(e) => setSortBy(e.target.value as 'updated' | 'name' | 'rooms')}
+                        data-testid="dashboard-sort"
+                        className="h-9 rounded-xl border border-stone-200 bg-surface px-2.5 text-xs font-medium text-stone-800 focus:border-teal-600 focus:outline-none"
+                      >
+                        <option value="updated">Modificat recent</option>
+                        <option value="name">Nume (A–Z)</option>
+                        <option value="rooms">Cele mai multe camere</option>
+                      </select>
+                    </div>
+                  </div>
+                ) : null}
+
+                {filtered.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-stone-300 bg-surface px-6 py-10 text-center text-sm text-stone-600">
+                    Niciun proiect nu se potrivește cu „{searchQuery}”.
+                  </div>
+                ) : (
+                  <ul
+                    className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+                    aria-label="Lista proiectelor"
                   >
-                    <p className="font-medium">Acest proiect nu a putut fi afișat</p>
-                    <p className="mt-1">
-                      Datele lui nu au fost modificate. Celelalte proiecte funcționează normal.
-                    </p>
-                    <Button className="mt-3" onClick={reset}>
-                      Încearcă din nou
-                    </Button>
-                  </article>
+                    {filtered.map((p) => (
+                      <li key={`${p.id}:${p.revision}`}>
+                        <ErrorBoundary
+                          label={`cardul proiectului ${p.id}`}
+                          fallback={({ reset }) => (
+                            <article
+                              data-testid="project-card-error"
+                              className="rounded-2xl border border-red-300 bg-red-50 p-5 text-sm text-red-900"
+                            >
+                              <p className="font-medium">Acest proiect nu a putut fi afișat</p>
+                              <p className="mt-1">
+                                Datele lui nu au fost modificate. Celelalte proiecte funcționează
+                                normal.
+                              </p>
+                              <Button className="mt-3" onClick={reset}>
+                                Încearcă din nou
+                              </Button>
+                            </article>
+                          )}
+                        >
+                          <ProjectCard
+                            project={p}
+                            manager={manager}
+                            onRename={() => setDialog({ kind: 'rename', project: p })}
+                            onDelete={() => setDialog({ kind: 'delete', project: p })}
+                            onRecover={() => setDialog({ kind: 'recover', project: p })}
+                            onExportRaw={() => void exportRaw(p)}
+                          />
+                        </ErrorBoundary>
+                      </li>
+                    ))}
+                  </ul>
                 )}
-              >
-                <ProjectCard
-                  project={p}
-                  manager={manager}
-                  onRename={() => setDialog({ kind: 'rename', project: p })}
-                  onDelete={() => setDialog({ kind: 'delete', project: p })}
-                  onRecover={() => setDialog({ kind: 'recover', project: p })}
-                  onExportRaw={() => void exportRaw(p)}
-                />
-              </ErrorBoundary>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+              </div>
+            );
+          })()
+        : null}
 
       <StorageFooter runtime={runtime} />
       <p className="mt-4 text-xs text-stone-500">

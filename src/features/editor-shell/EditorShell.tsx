@@ -10,6 +10,7 @@ import { useRuntimeState } from '@/lib/project-runtime/ProjectProvider';
 import { buttonClass } from '@/ui/Button';
 import { Alert, Spinner } from '@/ui/feedback';
 import { SessionView, type WorkspaceRenderer } from './SessionView';
+import type { CommandPaletteActions } from './CommandPalette';
 
 function BackLink() {
   return (
@@ -23,9 +24,11 @@ function BackLink() {
 export function EditorShell({
   workspace,
   headerCenter,
+  paletteActions,
 }: {
   workspace?: WorkspaceRenderer;
   headerCenter?: ReactNode;
+  paletteActions?: CommandPaletteActions;
 }) {
   const projectId = useSearchParams().get('p') ?? '';
   const runtime = useRuntimeState();
@@ -71,6 +74,7 @@ export function EditorShell({
       projectId={projectId}
       workspace={workspace}
       headerCenter={headerCenter}
+      paletteActions={paletteActions}
     />
   );
 }
@@ -80,11 +84,13 @@ function OpenProject({
   projectId,
   workspace,
   headerCenter,
+  paletteActions,
 }: {
   runtime: ProjectRuntime;
   projectId: string;
   workspace?: WorkspaceRenderer;
   headerCenter?: ReactNode;
+  paletteActions?: CommandPaletteActions;
 }) {
   const { state, takeOver } = useProjectSession(runtime.manager, projectId);
 
@@ -128,6 +134,7 @@ function OpenProject({
         takeOver={takeOver}
         workspace={workspace}
         headerCenter={headerCenter}
+        paletteActions={paletteActions}
       />
     </>
   );

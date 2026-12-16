@@ -377,9 +377,17 @@ export function EditorClient() {
     if (next === 'exterior') setSide((s) => s ?? 'catalog');
   }, []);
 
+  const openSide = useCallback((next: 'catalog' | 'materials') => {
+    setSide(next);
+  }, []);
+
   return (
     <EditorShell
       headerCenter={<ModeSegmentedControl mode={mode} onSwitch={switchMode} />}
+      paletteActions={{
+        onSwitchMode: switchMode,
+        onOpenSide: openSide,
+      }}
       workspace={(session, state) => (
         <Workspace
           session={session}

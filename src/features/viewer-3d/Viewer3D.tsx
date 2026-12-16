@@ -37,6 +37,7 @@ import {
   IconMaterials,
   IconPanelRight,
   IconRotateCcw,
+  IconRotateCw,
   IconSunMoon,
 } from '@/ui/icons';
 import { Export3DLoadingOverlay, Export3DMenu, type ExportMenuOptions } from './Export3DMenu';
@@ -158,7 +159,18 @@ export function Viewer3D({
     handle: GizmoHandle;
   } | null>(null);
 
-  // Scurtături stil Unity: W = Mută, R = Scalează (doar când nu scrii într-un câmp și nu ești în modul Plimbare)
+  const handleRotateSelected3D = () => {
+    if (!session || !editable || !selectedObjectId) return;
+    session.apply('Rotește obiectul în 3D', (d) => {
+      const obj = d.objects[selectedObjectId];
+      if (!obj) return { ok: false, error: 'Obiectul nu mai există.' };
+      return updateObject(d, selectedObjectId, {
+        rotationDeg: (obj.rotationDeg + 90) % 360,
+      });
+    });
+  };
+
+  // Scurtături stil Unity: W = Mută, R = Scalează, E = Rotește 90° (doar când nu scrii într-un câmp și nu ești în modul Plimbare)
   useEffect(() => {
     if (!editable || walkthrough) return;
     const onKey = (e: KeyboardEvent) => {
@@ -168,10 +180,20 @@ export function Viewer3D({
       const k = e.key.toLowerCase();
       if (k === 'w') setGizmoMode('move');
       else if (k === 'r') setGizmoMode('scale');
+      else if (k === 'e' && session && selectedObjectId) {
+        e.preventDefault();
+        session.apply('Rotește obiectul în 3D', (d) => {
+          const obj = d.objects[selectedObjectId];
+          if (!obj) return { ok: false, error: 'Obiectul nu mai există.' };
+          return updateObject(d, selectedObjectId, {
+            rotationDeg: (obj.rotationDeg + 90) % 360,
+          });
+        });
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editable, walkthrough]);
+  }, [editable, walkthrough, session, selectedObjectId]);
 
   const selectedObj = selectedObjectId ? (doc.objects[selectedObjectId] ?? null) : null;
   const selectedItem = selectedObj
@@ -331,47 +353,6 @@ export function Viewer3D({
           {/* Floating Top-Center 3D Controls Pill */}
           <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex justify-center">
             <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-full border border-stone-200/90 bg-surface/92 px-2 py-1 shadow-md backdrop-blur-md">
-              {editable ? (
-                <>
-                  <div
-                    role="group"
-                    aria-label="Unealtă transformare 3D (Unity)"
-                    className="inline-flex items-center rounded-full border border-stone-200 bg-surface-subtle p-0.5"
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={gizmoMode === 'move'}
-                      disabled={controlsOff}
-                      onClick={() => setGizmoMode('move')}
-                      title="Mută obiectul pe axe X / Y / Z (scurtătură W)"
-                      data-testid="viewer3d-gizmo-move"
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                        gizmoMode === 'move'
-                          ? 'bg-teal-700 text-white shadow-2xs'
-                          : 'text-stone-700 hover:bg-stone-100'
-                      }`}
-                    >
-                      Mută (W)
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={gizmoMode === 'scale'}
-                      disabled={controlsOff}
-                      onClick={() => setGizmoMode('scale')}
-                      title="Scalează obiectul cu cuburi pe axe X / Y / Z + cub uniform (scurtătură R)"
-                      data-testid="viewer3d-gizmo-scale"
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                        gizmoMode === 'scale'
-                          ? 'bg-amber-600 text-white shadow-2xs'
-                          : 'text-stone-700 hover:bg-stone-100'
-                      }`}
-                    >
-                      Scalează (R)
-                    </button>
-                  </div>
-                  <span className="mx-0.5 h-4 w-px bg-stone-200" aria-hidden="true" />
-                </>
-              ) : null}
               <Button
                 variant="ghost"
                 size="xs"
@@ -381,11 +362,12 @@ export function Viewer3D({
                   setResetNonce((n) => n + 1);
                 }}
                 disabled={controlsOff}
+                aria-label="Resetează vederea"
                 title="Încadrează întregul proiect, din colț"
                 data-testid="viewer3d-reset"
               >
                 <IconRotateCcw size={13} />
-                Resetează vederea
+                <span className="hidden xl:inline">Resetează</span>
               </Button>
               <Button
                 variant="ghost"
@@ -396,11 +378,12 @@ export function Viewer3D({
                   setResetNonce((n) => n + 1);
                 }}
                 disabled={controlsOff}
+                aria-label="Vedere de sus"
                 title="Privește planul de sus"
                 data-testid="viewer3d-top"
               >
                 <IconFit size={13} />
-                De sus
+                <span className="hidden xl:inline">De sus</span>
               </Button>
               {levels.length > 1 ? (
                 <select
@@ -555,11 +538,12 @@ export function Viewer3D({
                 className="rounded-full"
                 onClick={handleSnapshotPng}
                 disabled={controlsOff}
+                aria-label="Poză PNG"
                 title="Salvează o fotografie PNG HD a vederii curente 3D"
                 data-testid="viewer3d-snapshot"
               >
                 <IconDownload size={13} />
-                Poză PNG
+                <span className="hidden xl:inline">Poză PNG</span>
               </Button>
               <span className="mx-0.5 h-4 w-px bg-stone-200" aria-hidden="true" />
               <Export3DMenu
@@ -748,6 +732,64 @@ export function Viewer3D({
               <span className="hidden text-[10px] text-stone-500 sm:inline">
                 (Shift = 1 mm · Esc = anulează)
               </span>
+            </div>
+          ) : null}
+
+          {/* Floating Bottom-Center Gizmo Dock (Mută W / Scalează R / Rotește 90° E) */}
+          {editable ? (
+            <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex justify-center">
+              <div
+                role="group"
+                aria-label="Unealtă transformare 3D (Unity)"
+                className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-stone-200/90 bg-surface/95 px-1.5 py-1 shadow-md backdrop-blur-md"
+              >
+                <button
+                  type="button"
+                  aria-pressed={gizmoMode === 'move'}
+                  disabled={controlsOff}
+                  onClick={() => setGizmoMode('move')}
+                  title="Mută obiectul pe axe X / Y / Z (scurtătură W)"
+                  data-testid="viewer3d-gizmo-move"
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    gizmoMode === 'move'
+                      ? 'bg-teal-700 text-white shadow-2xs'
+                      : 'text-stone-700 hover:bg-stone-100'
+                  }`}
+                >
+                  Mută (W)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={gizmoMode === 'scale'}
+                  disabled={controlsOff}
+                  onClick={() => setGizmoMode('scale')}
+                  title="Scalează obiectul cu cuburi pe axe X / Y / Z + cub uniform (scurtătură R)"
+                  data-testid="viewer3d-gizmo-scale"
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    gizmoMode === 'scale'
+                      ? 'bg-amber-600 text-white shadow-2xs'
+                      : 'text-stone-700 hover:bg-stone-100'
+                  }`}
+                >
+                  Scalează (R)
+                </button>
+                {canMoveIn3D ? (
+                  <>
+                    <span className="mx-0.5 h-4 w-px bg-stone-200" aria-hidden="true" />
+                    <button
+                      type="button"
+                      disabled={controlsOff}
+                      onClick={handleRotateSelected3D}
+                      title="Rotește obiectul selectat cu 90° (scurtătură E)"
+                      data-testid="viewer3d-gizmo-rotate"
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-stone-700 transition-colors hover:bg-stone-100 hover:text-stone-950"
+                    >
+                      <IconRotateCw size={12} />
+                      Rotește 90° (E)
+                    </button>
+                  </>
+                ) : null}
+              </div>
             </div>
           ) : null}
 

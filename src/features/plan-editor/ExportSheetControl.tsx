@@ -6,11 +6,7 @@ import { downloadTextFile, safeFileStem } from '@/lib/download';
 import { Button } from '@/ui/Button';
 import { IconDownload } from '@/ui/icons';
 import { buildDiyDossierHtml } from './diyDossier';
-import {
-  buildArchitecturalSheetSvg,
-  DISCIPLINE_LABELS,
-  type SheetDiscipline,
-} from './exportSheet';
+import { buildArchitecturalSheetSvg, DISCIPLINE_LABELS, type SheetDiscipline } from './exportSheet';
 
 const DISCIPLINES: readonly SheetDiscipline[] = [
   'architecture',
@@ -45,7 +41,8 @@ export function ExportSheetControl({
 
   const handlePrintPdf = () => {
     const svg = generate();
-    const win = typeof window !== 'undefined' ? window.open('', '_blank', 'noopener,noreferrer') : null;
+    const win =
+      typeof window !== 'undefined' ? window.open('', '_blank', 'noopener,noreferrer') : null;
     if (!win) {
       handleDownloadSvg();
       return;
@@ -69,7 +66,8 @@ export function ExportSheetControl({
 
   const handlePrintDossier = () => {
     const html = buildDiyDossierHtml(doc, geometry);
-    const win = typeof window !== 'undefined' ? window.open('', '_blank', 'noopener,noreferrer') : null;
+    const win =
+      typeof window !== 'undefined' ? window.open('', '_blank', 'noopener,noreferrer') : null;
     if (!win) {
       const stem = safeFileStem(doc.name, 'proiect');
       downloadTextFile(`${stem}-dosar-diy.html`, html, 'text/html;charset=utf-8');
@@ -86,6 +84,8 @@ export function ExportSheetControl({
       <button
         type="button"
         aria-expanded={open}
+        aria-label="Exportă planșă 2D"
+        title="Exportă planșă 2D cotată (SVG, PDF, DXF, Dosar DIY)"
         onClick={() => setOpen((v) => !v)}
         data-testid="sheet-export-toggle"
         className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium shadow-sm backdrop-blur-md transition-colors ${
@@ -95,7 +95,7 @@ export function ExportSheetControl({
         }`}
       >
         <IconDownload size={12} />
-        Planșă 2D
+        <span className="hidden 2xl:inline">Planșă 2D</span>
       </button>
 
       {open ? (
@@ -108,7 +108,10 @@ export function ExportSheetControl({
           </p>
 
           <div className="space-y-1">
-            <label htmlFor="sheet-discipline" className="block text-[11px] font-medium text-stone-700">
+            <label
+              htmlFor="sheet-discipline"
+              className="block text-[11px] font-medium text-stone-700"
+            >
               Specialitate
             </label>
             <select

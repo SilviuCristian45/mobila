@@ -60,21 +60,66 @@ export function ProjectCard({
         invalid ? 'border-red-300' : 'border-stone-200 hover:border-stone-300'
       }`}
     >
-      {/* Mini-banner arhitectural cu status și contoare */}
+      {/* Mini-blueprint vizual arhitectural cu status și contoare */}
       <div
-        className={`flex items-center justify-between border-b px-4 py-2.5 ${
+        className={`relative overflow-hidden border-b px-4 py-3 ${
           invalid ? 'border-red-200 bg-red-50/70' : 'border-stone-200/70 bg-surface-subtle'
         }`}
       >
-        <div className="flex items-center gap-2 text-xs font-medium text-stone-600 tabular-nums">
-          <IconPlan2D size={14} className={invalid ? 'text-red-600' : 'text-teal-700'} />
-          <span>
-            {pluralRo(project.counts.rooms, 'cameră', 'camere', 'de camere')} ·{' '}
-            {pluralRo(project.counts.objects, 'obiect', 'obiecte', 'de obiecte')}
-          </span>
+        {!invalid ? (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 240 56"
+            className="pointer-events-none absolute inset-0 h-full w-full opacity-35"
+            preserveAspectRatio="none"
+          >
+            <defs>
+              <pattern
+                id={`grid-${project.id}`}
+                width="16"
+                height="16"
+                patternUnits="userSpaceOnUse"
+              >
+                <path
+                  d="M 16 0 L 0 0 0 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="0.6"
+                  className="text-stone-300"
+                />
+              </pattern>
+            </defs>
+            <rect width="240" height="56" fill={`url(#grid-${project.id})`} />
+            {project.counts.rooms > 0 ? (
+              <g
+                className="text-teal-700"
+                fill="currentColor"
+                fillOpacity="0.12"
+                stroke="currentColor"
+                strokeWidth="1.2"
+              >
+                <rect x="164" y="10" width="32" height="22" rx="1.5" />
+                {project.counts.rooms > 1 ? (
+                  <rect x="196" y="10" width="26" height="22" rx="1.5" />
+                ) : null}
+                {project.counts.rooms > 2 ? (
+                  <rect x="164" y="32" width="58" height="16" rx="1.5" />
+                ) : null}
+              </g>
+            ) : null}
+          </svg>
+        ) : null}
+        <div className="relative flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-medium text-stone-700 tabular-nums">
+            <IconPlan2D size={14} className={invalid ? 'text-red-600' : 'text-teal-700'} />
+            <span>
+              {pluralRo(project.counts.rooms, 'cameră', 'camere', 'de camere')} ·{' '}
+              {pluralRo(project.counts.objects, 'obiect', 'obiecte', 'de obiecte')}
+            </span>
+          </div>
+          {health.phase === 'checking' ? <Badge>Se verifică…</Badge> : null}
+          {invalid ? <Badge tone="error">Invalid</Badge> : null}
         </div>
-        {health.phase === 'checking' ? <Badge>Se verifică…</Badge> : null}
-        {invalid ? <Badge tone="error">Invalid</Badge> : null}
       </div>
 
       <div className="flex flex-1 flex-col p-4">

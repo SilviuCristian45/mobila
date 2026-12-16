@@ -24,7 +24,10 @@ export function UnderlayControl({
       if (!url) return;
       const img = new Image();
       img.onload = () => {
-        const ratio = img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 1.4;
+        const ratio =
+          img.naturalWidth > 0 && img.naturalHeight > 0
+            ? img.naturalWidth / img.naturalHeight
+            : 1.4;
         setAspect(ratio);
         const defaultWidthMm = 10000;
         onChange({
@@ -70,6 +73,8 @@ export function UnderlayControl({
       <button
         type="button"
         aria-expanded={open}
+        aria-label="Schiță fundal"
+        title="Încarcă și calibrează o schiță / releveu de fundal"
         onClick={() => setOpen((v) => !v)}
         data-testid="underlay-toggle"
         className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium shadow-sm backdrop-blur-md transition-colors ${
@@ -79,7 +84,7 @@ export function UnderlayControl({
         }`}
       >
         <IconUpload size={12} />
-        Schiță fundal
+        <span className="hidden 2xl:inline">Schiță fundal</span>
       </button>
 
       {open ? (

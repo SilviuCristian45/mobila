@@ -64,7 +64,7 @@ import { describeCommitFailure } from '@/lib/messages';
 import { selectGeometry } from '@/state/selectors';
 import type { CommitResult, ProjectSession, SessionState } from '@/state/session';
 import { Button } from '@/ui/Button';
-import { Alert, Badge } from '@/ui/feedback';
+import { Alert } from '@/ui/feedback';
 import { InspectorSection, SelectField, TextField } from '@/ui/fields';
 import {
   IconCopy,
@@ -339,6 +339,7 @@ export function CustomFurnitureStudio({
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
   const [hoveredPartId, setHoveredPartId] = useState<string | null>(null);
   const [configTab, setConfigTab] = useState<ConfigTab>('structure');
+  const [studioMode, setStudioMode] = useState<'atelier' | 'simple'>('atelier');
   const [hideFronts, setHideFronts] = useState(false);
   const [showDimensions, setShowDimensions] = useState(true);
   const [viewPreset, setViewPreset] = useState<CustomPreviewPreset>('perspective');
@@ -695,131 +696,184 @@ export function CustomFurnitureStudio({
         aria-label="Piese puzzle, șabloane și arbore"
         className="studio-scroll flex shrink-0 flex-col gap-3 border-b border-stone-200 bg-surface p-3 lg:w-[272px] lg:overflow-y-auto lg:border-r lg:border-b-0"
       >
-        {/* Pornire rapidă: De la zero vs Șabloane convertibile */}
+        {/* Pornire rapidă: De la zero vs Șabloane convertibile + Mod Simplu / Atelier */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-[11px] font-semibold tracking-wider text-stone-500 uppercase">
-              Constructor Puzzle
+              {studioMode === 'simple' ? 'Mod Simplu' : 'Constructor Puzzle'}
             </h2>
-            <Badge tone="warning">La mm</Badge>
+            <div
+              role="group"
+              aria-label="Nivel de detaliu configurator"
+              className="inline-flex rounded-lg border border-stone-200 bg-surface-subtle p-0.5 text-[10px] font-medium"
+            >
+              <button
+                type="button"
+                aria-pressed={studioMode === 'simple'}
+                onClick={() => {
+                  setStudioMode('simple');
+                  setSelectedPartId(null);
+                  if (configTab === 'cutlist') setConfigTab('structure');
+                }}
+                data-testid="custom-mode-simple"
+                className={`rounded-md px-2 py-0.5 transition-colors ${
+                  studioMode === 'simple'
+                    ? 'bg-surface text-teal-900 shadow-2xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Simplu
+              </button>
+              <button
+                type="button"
+                aria-pressed={studioMode === 'atelier'}
+                onClick={() => setStudioMode('atelier')}
+                data-testid="custom-mode-atelier"
+                className={`rounded-md px-2 py-0.5 transition-colors ${
+                  studioMode === 'atelier'
+                    ? 'bg-surface text-amber-900 shadow-2xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Atelier
+              </button>
+            </div>
           </div>
-          <Button
-            variant={
-              meta.editingObjectId === null && assembly.templateId === 'empty'
-                ? 'primary'
-                : 'secondary'
-            }
-            size="sm"
-            disabled={!editable}
-            className="w-full justify-start"
-            onClick={() => resetWith(initFromTemplate(FREE_ASSEMBLY_ITEM))}
-            data-testid="custom-start-empty"
-          >
-            <IconPlus size={14} />
-            De la zero (Corp liber)
-          </Button>
+          {studioMode === 'atelier' ? (
+            <Button
+              variant={
+                meta.editingObjectId === null && assembly.templateId === 'empty'
+                  ? 'primary'
+                  : 'secondary'
+              }
+              size="sm"
+              disabled={!editable}
+              className="w-full justify-start"
+              onClick={() => resetWith(initFromTemplate(FREE_ASSEMBLY_ITEM))}
+              data-testid="custom-start-empty"
+            >
+              <IconPlus size={14} />
+              De la zero (Corp liber)
+            </Button>
+          ) : (
+            <p className="rounded-lg border border-stone-200/80 bg-surface-subtle p-2 text-[11px] leading-snug text-stone-600">
+              Alege un șablon mai jos, ajustează dimensiunile și culorile în dreapta, apoi apasă{' '}
+              <strong>Plasează în plan</strong>. Pentru plăci individuale și debitare, treci pe{' '}
+              <strong>Atelier</strong>.
+            </p>
+          )}
         </div>
 
-        {/* Catalog Piese de Puzzle (+ Adaugă placă / modul) */}
-        <InspectorSection title="Adaugă piese de puzzle" defaultOpen testId="puzzle-palette">
-          <div className="space-y-2">
-            {PALETTE_GROUPS.map((grp) => (
-              <div key={grp.title} className="space-y-1">
-                <p className="text-[10px] font-semibold text-stone-400 uppercase">{grp.title}</p>
-                <div className="grid grid-cols-2 gap-1">
-                  {grp.items.map((it) => (
-                    <button
-                      key={`${it.kind}-${it.role ?? 'def'}`}
-                      type="button"
-                      disabled={!editable}
-                      onClick={() => handleAddPiece(it.kind, it.role)}
-                      data-testid={it.role === 'top' ? 'puzzle-add-top' : `puzzle-add-${it.kind}`}
-                      className="flex items-center gap-1 rounded-lg border border-stone-200 bg-surface-subtle px-2 py-1.5 text-left text-[11px] font-medium text-stone-800 transition-colors hover:border-teal-600/50 hover:bg-teal-50/60 hover:text-teal-950 disabled:opacity-40"
-                    >
-                      <IconPlus size={11} className="shrink-0 text-teal-700" />
-                      <span className="truncate">{it.short}</span>
-                    </button>
-                  ))}
-                </div>
+        {/* Catalog Piese de Puzzle (+ Adaugă placă / modul) + Arbore de piese (doar în Mod Atelier) */}
+        {studioMode === 'atelier' ? (
+          <>
+            <InspectorSection title="Adaugă piese de puzzle" defaultOpen testId="puzzle-palette">
+              <div className="space-y-2">
+                {PALETTE_GROUPS.map((grp) => (
+                  <div key={grp.title} className="space-y-1">
+                    <p className="text-[10px] font-semibold text-stone-400 uppercase">
+                      {grp.title}
+                    </p>
+                    <div className="grid grid-cols-2 gap-1">
+                      {grp.items.map((it) => (
+                        <button
+                          key={`${it.kind}-${it.role ?? 'def'}`}
+                          type="button"
+                          disabled={!editable}
+                          onClick={() => handleAddPiece(it.kind, it.role)}
+                          data-testid={
+                            it.role === 'top' ? 'puzzle-add-top' : `puzzle-add-${it.kind}`
+                          }
+                          className="flex items-center gap-1 rounded-lg border border-stone-200 bg-surface-subtle px-2 py-1.5 text-left text-[11px] font-medium text-stone-800 transition-colors hover:border-teal-600/50 hover:bg-teal-50/60 hover:text-teal-950 disabled:opacity-40"
+                        >
+                          <IconPlus size={11} className="shrink-0 text-teal-700" />
+                          <span className="truncate">{it.short}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </InspectorSection>
+            </InspectorSection>
 
-        {/* Arbore de piese (Outliner sincronizat bidirecțional cu 3D) */}
-        <InspectorSection
-          title="Arbore de piese"
-          badge={`${assembly.parts.length}`}
-          defaultOpen
-          testId="puzzle-outliner"
-        >
-          {assembly.parts.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-stone-200 p-2.5 text-[11px] text-stone-500">
-              Pânza este goală. Adaugă plăci din catalogul de mai sus sau alege un șablon
-              convertibil.
-            </p>
-          ) : (
-            <ul className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
-              {assembly.parts.map((part) => {
-                const isSel = selectedPartId === part.id;
-                const isCol = collidingPartIds.includes(part.id);
-                const matSpec = getFurnitureMaterialSpec(resolvePartMaterialId(assembly, part));
-                return (
-                  <li key={part.id} className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedPartId(part.id);
-                        setConfigTab('structure');
-                      }}
-                      onMouseEnter={() => setHoveredPartId(part.id)}
-                      onMouseLeave={() => setHoveredPartId(null)}
-                      data-testid={`outliner-part-${part.id}`}
-                      aria-pressed={isSel}
-                      className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border px-2 py-1 text-left transition-colors ${
-                        isSel
-                          ? 'border-teal-700 bg-teal-50 text-teal-950'
-                          : isCol
-                            ? 'border-red-300 bg-red-50/70 text-red-950'
-                            : 'border-stone-200/80 bg-surface-subtle text-stone-800 hover:bg-surface'
-                      }`}
-                    >
-                      <span
-                        className="h-3 w-3 shrink-0 rounded-sm border border-stone-300"
-                        style={{ backgroundColor: matSpec.appearance.baseColorHex }}
-                        aria-hidden="true"
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[11px] font-medium">{part.name}</span>
-                        <span className="block truncate text-[9px] tabular-nums text-stone-500">
-                          {part.widthMm}×{part.depthMm}×{part.heightMm} · g{part.thicknessMm}
-                        </span>
-                      </span>
-                      {isCol ? (
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full bg-red-600"
-                          title="Coliziune detectată"
-                        />
-                      ) : null}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!editable}
-                      aria-label={`Șterge ${part.name}`}
-                      onClick={() => {
-                        mutateAssembly((cur) => removeAssemblyPart(cur, part.id));
-                        if (selectedPartId === part.id) setSelectedPartId(null);
-                      }}
-                      className="flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-stone-400 hover:bg-red-50 hover:text-red-700 disabled:opacity-40"
-                    >
-                      <IconTrash size={12} />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </InspectorSection>
+            {/* Arbore de piese (Outliner sincronizat bidirecțional cu 3D) */}
+            <InspectorSection
+              title="Arbore de piese"
+              badge={`${assembly.parts.length}`}
+              defaultOpen
+              testId="puzzle-outliner"
+            >
+              {assembly.parts.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-stone-200 p-2.5 text-[11px] text-stone-500">
+                  Pânza este goală. Adaugă plăci din catalogul de mai sus sau alege un șablon
+                  convertibil.
+                </p>
+              ) : (
+                <ul className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
+                  {assembly.parts.map((part) => {
+                    const isSel = selectedPartId === part.id;
+                    const isCol = collidingPartIds.includes(part.id);
+                    const matSpec = getFurnitureMaterialSpec(resolvePartMaterialId(assembly, part));
+                    return (
+                      <li key={part.id} className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedPartId(part.id);
+                            setConfigTab('structure');
+                          }}
+                          onMouseEnter={() => setHoveredPartId(part.id)}
+                          onMouseLeave={() => setHoveredPartId(null)}
+                          data-testid={`outliner-part-${part.id}`}
+                          aria-pressed={isSel}
+                          className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border px-2 py-1 text-left transition-colors ${
+                            isSel
+                              ? 'border-teal-700 bg-teal-50 text-teal-950'
+                              : isCol
+                                ? 'border-red-300 bg-red-50/70 text-red-950'
+                                : 'border-stone-200/80 bg-surface-subtle text-stone-800 hover:bg-surface'
+                          }`}
+                        >
+                          <span
+                            className="h-3 w-3 shrink-0 rounded-sm border border-stone-300"
+                            style={{ backgroundColor: matSpec.appearance.baseColorHex }}
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[11px] font-medium">
+                              {part.name}
+                            </span>
+                            <span className="block truncate text-[9px] tabular-nums text-stone-500">
+                              {part.widthMm}×{part.depthMm}×{part.heightMm} · g{part.thicknessMm}
+                            </span>
+                          </span>
+                          {isCol ? (
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full bg-red-600"
+                              title="Coliziune detectată"
+                            />
+                          ) : null}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!editable}
+                          aria-label={`Șterge ${part.name}`}
+                          onClick={() => {
+                            mutateAssembly((cur) => removeAssemblyPart(cur, part.id));
+                            if (selectedPartId === part.id) setSelectedPartId(null);
+                          }}
+                          className="flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-stone-400 hover:bg-red-50 hover:text-red-700 disabled:opacity-40"
+                        >
+                          <IconTrash size={12} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </InspectorSection>
+          </>
+        ) : null}
 
         {/* Șabloane convertibile în puzzle */}
         <InspectorSection title="Șabloane convertibile" defaultOpen testId="custom-templates-list">

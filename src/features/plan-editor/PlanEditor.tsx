@@ -34,13 +34,16 @@ import { Button } from '@/ui/Button';
 import { ConfirmDialog } from '@/ui/ConfirmDialog';
 import { Alert } from '@/ui/feedback';
 import {
+  IconCatalog,
   IconCopy,
   IconFit,
   IconMinus,
   IconPanelRight,
   IconPlus,
+  IconRooms,
   IconRotateCw,
   IconTrash,
+  IconWall,
   IconX,
 } from '@/ui/icons';
 import { DiyAuditControl } from './DiyAuditControl';
@@ -48,6 +51,7 @@ import { ElementList } from './ElementList';
 import { ExportSheetControl } from './ExportSheetControl';
 import { MepLayersControl } from './MepLayersControl';
 import { PlanCanvas, type PlanUnderlay } from './PlanCanvas';
+import { PlanContextMenu, type ContextMenuState } from './PlanContextMenu';
 import { PlanHint } from './PlanHint';
 import { PlanToolbar, type LeftDrawerTab } from './PlanToolbar';
 import { PropertiesPanel, type RunEdit } from './PropertiesPanel';
@@ -56,7 +60,7 @@ import { RoomPalette } from './RoomPalette';
 import { UnderlayControl } from './UnderlayControl';
 import { DEFAULT_SIZE, defaultGenId, exists, type Confirm, type Gesture } from './editorSupport';
 import { STATUS_TONE_CLASS, selectionAnnouncement, sessionStatusLine } from './planStatus';
-import { orient } from './roomPresets';
+import { EXTERIOR_ZONE_PRESETS, ROOM_PRESETS, orient } from './roomPresets';
 import type {
   Drag,
   MeasureDraft,
@@ -122,9 +126,7 @@ export function PlanEditor({
   const levels = useMemo(() => sortedLevels(doc), [doc]);
   const [localLevelId, setLocalLevelId] = useState<string>(() => levels[0]?.id ?? 'L1');
   const requestedLevelId = activeLevelIdProp ?? localLevelId;
-  const activeLevelId = doc.levels[requestedLevelId]
-    ? requestedLevelId
-    : (levels[0]?.id ?? 'L1');
+  const activeLevelId = doc.levels[requestedLevelId] ? requestedLevelId : (levels[0]?.id ?? 'L1');
   const selectLevel = useCallback(
     (id: string) => {
       setLocalLevelId(id);
@@ -186,6 +188,7 @@ export function PlanEditor({
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const [placing, setPlacing] = useState<RoomPreset | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [pointerWorld, setPointerWorld] = useState<Pt | null>(null);
   const [turns, setTurns] = useState(0);
   const oriented = useCallback((p: RoomPreset): RoomPreset => orient(p, turns), [turns]);
@@ -294,9 +297,7 @@ export function PlanEditor({
   const visibleMepRoutes = useMemo(
     () =>
       showMepRoutes
-        ? mepAnalysis.routes.filter(
-            (r) => r.levelId === activeLevelId && !hiddenLayers.has(r.kind),
-          )
+        ? mepAnalysis.routes.filter((r) => r.levelId === activeLevelId && !hiddenLayers.has(r.kind))
         : [],
     [showMepRoutes, mepAnalysis.routes, activeLevelId, hiddenLayers],
   );
@@ -802,6 +803,15 @@ export function PlanEditor({
             aria-describedby="plan-hint"
             className="relative h-full min-h-80 flex-1 overflow-hidden bg-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-700"
             data-testid="plan-box"
+            onContextMenu={(e) => {
+              e.preventDefault();
+              const maxX = typeof window !== 'undefined' ? window.innerWidth - 220 : e.clientX;
+              const maxY = typeof window !== 'undefined' ? window.innerHeight - 240 : e.clientY;
+              setContextMenu({
+                x: Math.max(8, Math.min(e.clientX, maxX)),
+                y: Math.max(8, Math.min(e.clientY, maxY)),
+              });
+            }}
           >
             <PlanCanvas
               svgRef={svgRef}
@@ -1037,14 +1047,59 @@ export function PlanEditor({
               ) : null}
 
               {Object.keys(doc.nodes).length === 0 && Object.keys(doc.objects).length === 0 ? (
-                <p
-                  className="max-w-lg rounded-2xl border border-stone-200/80 bg-surface/90 px-4 py-2.5 text-center text-xs text-stone-700 shadow-sm backdrop-blur-md"
+                <div
+                  className="pointer-events-auto mt-10 max-w-md rounded-2xl border border-stone-200/90 bg-surface/95 p-4 text-center shadow-lg backdrop-blur-md"
                   data-testid="plan-empty"
                 >
-                  {scope === 'exterior'
-                    ? 'Planul exterior este gol. Alege o zonă exterioară din panoul stâng sau adaugă garduri, garaje, copaci și mașini din catalog.'
-                    : 'Planul este gol. Trage o cameră din panoul stâng, desenează pereți cu unealta Perete (W) sau introdu coordonate în dreapta.'}
-                </p>
+                  <p className="text-sm font-semibold text-stone-900">
+                    {scope === 'exterior' ? 'Planul exterior este gol' : 'Începe planul în 1 click'}
+                  </p>
+                  <p className="mt-1 text-xs text-stone-600">
+                    {scope === 'exterior'
+                      ? 'Alege o zonă exterioară sau adaugă garduri, garaje, copaci și mașini din catalog.'
+                      : 'Adaugă prima cameră, desenează pereți liberi sau plasează mobilier din catalog.'}
+                  </p>
+                  {editable ? (
+                    <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                      <Button
+                        size="xs"
+                        variant="primary"
+                        onClick={() => {
+                          handleSelectDrawer('rooms');
+                          const first =
+                            scope === 'exterior' ? EXTERIOR_ZONE_PRESETS[0] : ROOM_PRESETS[0];
+                          if (first) {
+                            setTool('select');
+                            setPlacing(first);
+                            setTurns(0);
+                          }
+                        }}
+                        data-testid="empty-action-room"
+                      >
+                        <IconRooms size={13} />
+                        {scope === 'exterior' ? 'Adaugă curte / zonă' : 'Adaugă o cameră'}
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => setTool('wall')}
+                        data-testid="empty-action-wall"
+                      >
+                        <IconWall size={13} />
+                        Desenează pereți (W)
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => handleSelectDrawer('catalog')}
+                        data-testid="empty-action-catalog"
+                      >
+                        <IconCatalog size={13} />
+                        Catalog
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
 
               {invalidLive ? (
@@ -1196,6 +1251,41 @@ export function PlanEditor({
           <div className="hidden">{sidePanel}</div>
         )}
       </div>
+
+      <PlanContextMenu
+        menu={contextMenu}
+        onClose={() => setContextMenu(null)}
+        editable={editable}
+        selectedObjectId={selectedObjectId}
+        selection={selection}
+        scope={scope}
+        onRotateObject={(deltaDeg) => {
+          if (!selectedObjectId || !editable) return;
+          runNotice('Rotește obiectul', (d) => {
+            const o = d.objects[selectedObjectId];
+            if (!o) return { ok: false, error: 'Obiectul nu mai există.' };
+            return updateObject(d, selectedObjectId, {
+              rotationDeg: (((o.rotationDeg + deltaDeg) % 360) + 360) % 360,
+            });
+          });
+        }}
+        onDuplicateObject={duplicateSelected}
+        onAddOpening={onAddOpening}
+        onOpenMaterials={() => handleSelectDrawer('materials')}
+        onOpenCatalog={() => handleSelectDrawer('catalog')}
+        onStartRoom={() => {
+          handleSelectDrawer('rooms');
+          const first = scope === 'exterior' ? EXTERIOR_ZONE_PRESETS[0] : ROOM_PRESETS[0];
+          if (first) {
+            setTool('select');
+            setPlacing(first);
+            setTurns(0);
+          }
+        }}
+        onStartWall={() => setTool('wall')}
+        onFitView={fit}
+        onDelete={deleteSelected}
+      />
 
       {confirm ? (
         <ConfirmDialog
