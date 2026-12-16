@@ -59,6 +59,38 @@ export const snapToGrid = (p: Pt, gridMm: number): Pt => ({
   y: Math.round(p.y / gridMm) * gridMm,
 });
 
+/**
+ * Constrânge un punct pe orizontală (0°) sau verticală (90°) față de `from`:
+ * - `strict = true`: blochează întotdeauna pe axa dominantă (Mod Orto / Shift).
+ * - `strict = false`: snap magnetic discret dacă unghiul față de 0°/90° este ≤ `magnetDeg`.
+ */
+export function constrainOrtho(
+  from: Pt,
+  to: Pt,
+  strict: boolean,
+  magnetDeg = 6,
+): { pt: Pt; axis: 'h' | 'v' | null } {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  if (dx === 0 && dy === 0) return { pt: to, axis: null };
+  const adx = Math.abs(dx);
+  const ady = Math.abs(dy);
+  if (strict) {
+    return adx >= ady
+      ? { pt: { x: to.x, y: from.y }, axis: 'h' }
+      : { pt: { x: from.x, y: to.y }, axis: 'v' };
+  }
+  if (magnetDeg <= 0) return { pt: to, axis: null };
+  const rad = (magnetDeg * Math.PI) / 180;
+  const angleToAxis = Math.atan2(Math.min(adx, ady), Math.max(adx, ady));
+  if (angleToAxis <= rad) {
+    return adx >= ady
+      ? { pt: { x: to.x, y: from.y }, axis: 'h' }
+      : { pt: { x: from.x, y: to.y }, axis: 'v' };
+  }
+  return { pt: to, axis: null };
+}
+
 /** Cel mai apropiat nod aflat la cel mult `radiusMm` de `p`. */
 export function nearestNode<T extends Pt>(nodes: readonly T[], p: Pt, radiusMm: number): T | null {
   let best: T | null = null;

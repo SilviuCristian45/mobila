@@ -896,39 +896,72 @@ export function PlanCanvas({
         ) : null}
 
         {/* previzualizarea peretelui nou */}
-        {draft ? (
-          <g data-testid="wall-preview" pointerEvents="none">
-            <line
-              x1={draft.from.x}
-              y1={draft.from.y}
-              x2={draft.to.x}
-              y2={draft.to.y}
-              className="stroke-teal-700"
-              strokeWidth={
-                doc.settings.defaultWallThicknessMm * zoom < 2
-                  ? 2
-                  : doc.settings.defaultWallThicknessMm
-              }
-              strokeOpacity={0.5}
-              vectorEffect={
-                doc.settings.defaultWallThicknessMm * zoom < 2 ? 'non-scaling-stroke' : undefined
-              }
-            />
-            <Label
-              at={{
-                x: (draft.from.x + draft.to.x) / 2,
-                y: (draft.from.y + draft.to.y) / 2 - 14 / zoom,
-              }}
-              text={formatLength(
-                Math.hypot(draft.to.x - draft.from.x, draft.to.y - draft.from.y),
-                unit,
-              )}
-              zoom={zoom}
-              tone="strong"
-              testId="dim-preview"
-            />
-          </g>
-        ) : null}
+        {draft
+          ? (() => {
+              const dx = draft.to.x - draft.from.x;
+              const dy = draft.to.y - draft.from.y;
+              const len = Math.hypot(dx, dy);
+              const isOrthoH = len > 0 && dy === 0;
+              const isOrthoV = len > 0 && dx === 0;
+              const guideExt = 140 / zoom;
+              return (
+                <g data-testid="wall-preview" pointerEvents="none">
+                  {isOrthoH || isOrthoV ? (
+                    <line
+                      x1={isOrthoH ? Math.min(draft.from.x, draft.to.x) - guideExt : draft.from.x}
+                      y1={isOrthoV ? Math.min(draft.from.y, draft.to.y) - guideExt : draft.from.y}
+                      x2={isOrthoH ? Math.max(draft.from.x, draft.to.x) + guideExt : draft.from.x}
+                      y2={isOrthoV ? Math.max(draft.from.y, draft.to.y) + guideExt : draft.from.y}
+                      className="stroke-teal-600/55"
+                      strokeWidth={1.2}
+                      strokeDasharray="6 4"
+                      vectorEffect="non-scaling-stroke"
+                      data-testid="wall-ortho-guide"
+                    />
+                  ) : null}
+                  <line
+                    x1={draft.from.x}
+                    y1={draft.from.y}
+                    x2={draft.to.x}
+                    y2={draft.to.y}
+                    className="stroke-teal-700"
+                    strokeWidth={
+                      doc.settings.defaultWallThicknessMm * zoom < 2
+                        ? 2
+                        : doc.settings.defaultWallThicknessMm
+                    }
+                    strokeOpacity={0.5}
+                    vectorEffect={
+                      doc.settings.defaultWallThicknessMm * zoom < 2
+                        ? 'non-scaling-stroke'
+                        : undefined
+                    }
+                  />
+                  <Label
+                    at={{
+                      x: (draft.from.x + draft.to.x) / 2,
+                      y: (draft.from.y + draft.to.y) / 2 - 14 / zoom,
+                    }}
+                    text={formatLength(len, unit)}
+                    zoom={zoom}
+                    tone="strong"
+                    testId="dim-preview"
+                  />
+                  {isOrthoH || isOrthoV ? (
+                    <Label
+                      at={{
+                        x: (draft.from.x + draft.to.x) / 2,
+                        y: (draft.from.y + draft.to.y) / 2 + 14 / zoom,
+                      }}
+                      text={isOrthoH ? 'ORTO 0°' : 'ORTO 90°'}
+                      zoom={zoom}
+                      testId="wall-ortho-badge"
+                    />
+                  ) : null}
+                </g>
+              );
+            })()
+          : null}
 
         {/* mânere de redimensionare ale camerei dreptunghiulare selectate (câte unul la mijlocul fiecărei laturi) */}
         {drawable && editable && tool === 'select' && selection?.kind === 'room' && sideHandles

@@ -29,7 +29,7 @@ import type { ProjectSession } from '@/state/session';
 import type { CanvasHandlers } from './PlanCanvas';
 import { DRAG_THRESHOLD_PX, OPENING_STEP_MM, SNAP_RADIUS_PX, type Gesture } from './editorSupport';
 import type { Drag, MeasureDraft, Notice, RoomPreset, Selection, Tool, WallDraft } from './types';
-import { nearestNode, snapToGrid, toWorld, type View } from './view';
+import { constrainOrtho, nearestNode, snapToGrid, toWorld, type View } from './view';
 
 export interface CanvasHandlersContext {
   svgRef: RefObject<SVGSVGElement | null>;
@@ -43,6 +43,7 @@ export interface CanvasHandlersContext {
   genId: () => string;
   editable: boolean;
   tool: Tool;
+  ortho?: boolean;
   draft: WallDraft | null;
   setDraft: (d: WallDraft | null) => void;
   measure?: MeasureDraft | null;
@@ -75,6 +76,7 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
     genId,
     editable,
     tool,
+    ortho = true,
     draft,
     setDraft,
     measure,
@@ -109,21 +111,45 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
     }
   };
 
-  /** Capătul propus pentru perete: nod existent aproape de cursor, altfel punctul de pe grilă. */
-  const wallEndpoint = (e: { clientX: number; clientY: number; altKey: boolean }) => {
+  /** Capătul propus pentru perete: nod existent aproape de cursor, altfel punctul de pe grilă (constrâns Orto 90° dacă e activ). */
+  const wallEndpoint = (
+    e: { clientX: number; clientY: number; altKey: boolean; shiftKey?: boolean },
+    origin?: { x: number; y: number } | null,
+  ) => {
     const w = worldOf(e);
     const levelNodes = activeLevelId
       ? Object.values(doc.nodes).filter((n) => n.levelId === activeLevelId)
       : Object.values(doc.nodes);
     const hit = nearestNode(levelNodes, w, SNAP_RADIUS_PX / view.zoom);
     if (hit) return { ref: { nodeId: hit.id }, at: { x: hit.x, y: hit.y }, snapNodeId: hit.id };
-    const at = snapPoint(e);
+    let at = snapPoint(e);
+    if (origin) {
+      // Alt dezactivează constrângerea Orto temporar pentru unghi liber; Shift forțează Orto chiar dacă toggle-ul e oprit.
+      const strict = !e.altKey && Boolean(ortho || e.shiftKey);
+      const magnetDeg = e.altKey ? 0 : 6;
+      const constrained = constrainOrtho(origin, at, strict, magnetDeg);
+      at = constrained.pt;
+      // Verifică dacă punctul aliniat ortogonal pică exact lângă un nod existent (închidere curată de cameră)
+      const orthoHit = nearestNode(levelNodes, at, SNAP_RADIUS_PX / view.zoom);
+      if (orthoHit) {
+        return {
+          ref: { nodeId: orthoHit.id },
+          at: { x: orthoHit.x, y: orthoHit.y },
+          snapNodeId: orthoHit.id,
+        };
+      }
+    }
     return { ref: { x: at.x, y: at.y }, at, snapNodeId: null };
   };
 
-  const wallToolClick = (e: { clientX: number; clientY: number; altKey: boolean }) => {
+  const wallToolClick = (e: {
+    clientX: number;
+    clientY: number;
+    altKey: boolean;
+    shiftKey?: boolean;
+  }) => {
     if (!editable) return;
-    const end = wallEndpoint(e);
+    const end = wallEndpoint(e, draft ? draft.from : null);
     if (!draft) {
       setDraft({ start: end.ref, from: end.at, to: end.at, snapNodeId: end.snapNodeId });
       setNotice(null);
@@ -301,7 +327,7 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
         if (tool === 'measure' && measure && !measure.locked && setMeasure) {
           setMeasure({ ...measure, b: snapPoint(e) });
         } else if (tool === 'wall' && draft) {
-          const end = wallEndpoint(e);
+          const end = wallEndpoint(e, draft.from);
           setDraft({ ...draft, to: end.at, snapNodeId: end.snapNodeId });
         }
         return;
@@ -319,7 +345,21 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
         return;
       g.active = true;
       if (g.type === 'node') {
-        setDrag({ kind: 'node', nodeId: g.nodeId, to: snapPoint(e) });
+        let to = snapPoint(e);
+        // Ținând Shift la tragerea unui nod, păstrăm pereții conectați perfect drepți (0° / 90°)
+        if (e.shiftKey) {
+          const connected = Object.values(doc.walls)
+            .filter((w) => w.startNodeId === g.nodeId || w.endNodeId === g.nodeId)
+            .map((w) => doc.nodes[w.startNodeId === g.nodeId ? w.endNodeId : w.startNodeId])
+            .filter((n): n is NonNullable<typeof n> => Boolean(n));
+          if (connected.length === 1) {
+            to = constrainOrtho(connected[0]!, to, true).pt;
+          } else if (connected.length > 1) {
+            const orig = doc.nodes[g.nodeId];
+            if (orig) to = constrainOrtho(orig, to, true).pt;
+          }
+        }
+        setDrag({ kind: 'node', nodeId: g.nodeId, to });
       } else if (g.type === 'edge') {
         const w = worldOf(e);
         const along = (w.x - g.grab.x) * g.normal.x + (w.y - g.grab.y) * g.normal.y;

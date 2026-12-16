@@ -192,6 +192,7 @@ export function PlanEditor({
     [],
   );
   const [toolRaw, setToolRaw] = useState<Tool>('select');
+  const [ortho, setOrtho] = useState(true);
   const [drag, setDragState] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const setDrag = useCallback((d: Drag | null) => {
@@ -577,6 +578,7 @@ export function PlanEditor({
     genId,
     editable,
     tool,
+    ortho,
     draft,
     setDraft,
     measure,
@@ -1173,6 +1175,43 @@ export function PlanEditor({
 
             {/* Floating Top-Center Contextual Action Bar (plasare cameră / selecție multiplă / plan gol) */}
             <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-col items-center gap-2">
+              {tool === 'wall' && editable && !placing ? (
+                <div
+                  className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full border border-teal-200 bg-surface/95 px-3 py-1.5 text-xs font-medium text-stone-800 shadow-md backdrop-blur-md"
+                  data-testid="wall-tool-pill"
+                >
+                  <span className="inline-flex items-center gap-1 text-teal-900">
+                    <IconWall size={13} />
+                    Desenare pereți
+                  </span>
+                  <button
+                    type="button"
+                    aria-pressed={ortho}
+                    onClick={() => setOrtho((v) => !v)}
+                    title="Blochează pereții perfect drepți pe 0° / 90° (ține Alt pentru unghi liber)"
+                    data-testid="wall-ortho-pill-toggle"
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                      ortho
+                        ? 'bg-teal-700 text-white shadow-2xs'
+                        : 'border border-stone-200 bg-surface-subtle text-stone-700 hover:bg-stone-100'
+                    }`}
+                  >
+                    {ortho ? 'Orto 90°: ON' : 'Orto 90°: OFF'}
+                  </button>
+                  <span className="hidden text-[11px] text-stone-500 sm:inline">
+                    {ortho ? '· Ține Alt pt. unghi liber' : '· Ține Shift pt. drept'}
+                  </span>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => setTool('select')}
+                    className="rounded-full text-stone-500"
+                  >
+                    Încheie (Esc)
+                  </Button>
+                </div>
+              ) : null}
+
               {placing ? (
                 <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full border border-teal-200 bg-surface/95 px-3 py-1.5 text-xs font-medium text-stone-800 shadow-md backdrop-blur-md">
                   <span>
@@ -1345,6 +1384,21 @@ export function PlanEditor({
                 >
                   <IconFit size={13} />
                   Potrivește
+                </button>
+                <span className="mx-0.5 h-4 w-px bg-stone-200" aria-hidden="true" />
+                <button
+                  type="button"
+                  aria-pressed={ortho}
+                  onClick={() => setOrtho((v) => !v)}
+                  title="Mod Orto 90°: trage pereții perfect drepți (orizontal/vertical). Ține Alt pentru unghi liber sau Shift când e oprit."
+                  data-testid="ortho-toggle"
+                  className={`inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-teal-700 ${
+                    ortho
+                      ? 'bg-teal-50 text-teal-900 ring-1 ring-teal-700/25'
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  <span>Orto 90°</span>
                 </button>
                 <span className="mx-0.5 h-4 w-px bg-stone-200" aria-hidden="true" />
                 <label
