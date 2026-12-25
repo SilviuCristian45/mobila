@@ -387,6 +387,18 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
       g.active = true;
       if (g.type === 'node') {
         let to = snapPoint(e);
+        // Lipire magnetică de un alt nod existent pe același nivel (pentru unire / închidere ușoară de colțuri la balcon)
+        if (!e.altKey) {
+          const movingNode = doc.nodes[g.nodeId];
+          const w = worldOf(e);
+          const otherNodes = Object.values(doc.nodes).filter(
+            (n) => n.id !== g.nodeId && (!movingNode || n.levelId === movingNode.levelId),
+          );
+          const near = nearestNode(otherNodes, w, Math.max(80, SNAP_RADIUS_PX / view.zoom));
+          if (near) {
+            to = { x: near.x, y: near.y };
+          }
+        }
         // Ținând Shift la tragerea unui nod, păstrăm pereții conectați perfect drepți (0° / 90°)
         if (e.shiftKey) {
           const connected = Object.values(doc.walls)

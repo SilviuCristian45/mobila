@@ -11,6 +11,7 @@ import {
   declareRoomFromLoop,
   detectUndeclaredRooms,
   glazeRoomExteriorWalls,
+  moveNode,
   scaleRoomToSize,
   setRoomEnclosedBalcony,
   setRoomOpenBalcony,
@@ -154,5 +155,28 @@ describe('balcon rotund & ferestre auto-fit pe segmente scurte', () => {
       expect(Object.keys(rectOpen.value.doc.openings)).toHaveLength(0);
       expect(analyzeGeometry(rectOpen.value.doc).issues).toHaveLength(0);
     }
+  });
+
+  it('unește (weld) două noduri când tragi un colț peste altul și adaptează automat geamurile vecine fără eroare', () => {
+    const gen = makeGen();
+    let doc = createEmptyProject('p5', 'Weld Balcon', '2026-01-01T00:00:00Z');
+    const w1 = addWall(doc, { x: 0, y: 0 }, { x: 1000, y: 0 }, gen);
+    if (!w1.ok) throw new Error('w1');
+    doc = w1.value.doc;
+    const w2 = addWall(doc, { x: 1100, y: 100 }, { x: 1400, y: 800 }, gen);
+    if (!w2.ok) throw new Error('w2');
+    doc = w2.value.doc;
+    const op = addOpening(doc, w2.value.wallId, 'window', gen);
+    if (!op.ok) throw new Error('op');
+    doc = op.value.doc;
+
+    // Găsim nodul liber (1100, 100) și îl tragem exact peste (1000, 0)
+    const looseNode = Object.values(doc.nodes).find((n) => n.x === 1100 && n.y === 100)!;
+    const merged = moveNode(doc, looseNode.id, { x: 1000, y: 0 });
+    expect(merged.ok).toBe(true);
+    if (!merged.ok) return;
+
+    expect(Object.keys(merged.value.nodes)).toHaveLength(3);
+    expect(analyzeGeometry(merged.value).issues).toHaveLength(0);
   });
 });

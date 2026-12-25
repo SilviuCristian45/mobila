@@ -56,15 +56,113 @@ const isEvenPos = (n: number): boolean => Number.isInteger(n) && n > 0 && n % 2 
 
 // ───────────── noduri ─────────────
 
-/** Mută un nod în `to` (coordonate întregi, mm). */
+/**
+ * Ajustează automat golurile care ar ieși din porțiunea dreaptă a peretelui (sau din marja de capăt)
+ * după unirea/mutarea unui colț (ex. la conectarea pereților unui balcon cu geamuri deja montate).
+ */
+function clampOpeningsToWalls(doc: ProjectDocument): ProjectDocument {
+  const openings = Object.values(doc.openings);
+  if (openings.length === 0) return doc;
+  const footprints = analyzeGeometry(doc).footprints;
+  const margin = doc.settings.openingEdgeMarginMm;
+  let next: ProjectDocument | null = null;
+
+  for (const op of openings) {
+    const fp = footprints.get(op.wallId);
+    if (!fp) continue;
+    const { lo, hi } = openingRange(fp, margin);
+    const curLo = op.offsetMm - op.widthMm / 2;
+    const curHi = op.offsetMm + op.widthMm / 2;
+    if (curLo >= lo - 0.5 && curHi <= hi + 0.5) continue;
+
+    const avail = Math.floor(hi - lo);
+    if (avail < 150) continue;
+    const newWidth = Math.max(150, Math.min(op.widthMm, avail));
+    const minC = Math.ceil(lo + newWidth / 2);
+    const maxC = Math.floor(hi - newWidth / 2);
+    if (minC > maxC) continue;
+    const newOffset = Math.max(minC, Math.min(maxC, op.offsetMm));
+
+    if (!next) next = cloneDocument(doc);
+    next.openings[op.id] = { ...op, widthMm: newWidth, offsetMm: newOffset };
+  }
+  return next ?? doc;
+}
+
+/** Mută un nod în `to` (coordonate întregi, mm).
+ * Dacă `to` coincide cu un alt nod existent pe același nivel, cele două colțuri se unesc automat (weld). */
 export function moveNode(doc: ProjectDocument, nodeId: string, to: Pt): Result<ProjectDocument> {
   const node = doc.nodes[nodeId];
   if (!node) return { ok: false, error: 'Nodul nu mai există.' };
   if (!isInt(to.x) || !isInt(to.y))
     return { ok: false, error: 'Coordonatele trebuie să fie numere întregi (mm).' };
   if (node.x === to.x && node.y === to.y) return { ok: true, value: doc };
+
+  const target = Object.values(doc.nodes).find(
+    (n) => n.id !== nodeId && n.levelId === node.levelId && n.x === to.x && n.y === to.y,
+  );
+  // Unim automat (weld) doar două noduri care NU sunt deja unite printr-un perete direct (evită colapsarea unei camere)
+  const directlyLinked =
+    target !== undefined &&
+    Object.values(doc.walls).some(
+      (w) => pairKey(w.startNodeId, w.endNodeId) === pairKey(nodeId, target.id),
+    );
+  if (target && !directlyLinked) {
+    const next = cloneDocument(doc);
+    const targetId = target.id;
+
+    // Redirectăm toți pereții legați de `nodeId` către `targetId`; eliminăm pereții degenerați sau duplicați
+    const existingPairs = new Set<string>();
+    for (const w of Object.values(next.walls)) {
+      if (w.startNodeId !== nodeId && w.endNodeId !== nodeId) {
+        existingPairs.add(pairKey(w.startNodeId, w.endNodeId));
+      }
+    }
+    const droppedWalls = new Set<string>();
+    for (const [wid, w] of Object.entries(next.walls)) {
+      if (w.startNodeId !== nodeId && w.endNodeId !== nodeId) continue;
+      const s = w.startNodeId === nodeId ? targetId : w.startNodeId;
+      const e = w.endNodeId === nodeId ? targetId : w.endNodeId;
+      const pk = pairKey(s, e);
+      if (s === e || existingPairs.has(pk)) {
+        delete next.walls[wid];
+        droppedWalls.add(wid);
+      } else {
+        next.walls[wid] = { ...w, startNodeId: s, endNodeId: e };
+        existingPairs.add(pk);
+      }
+    }
+    if (droppedWalls.size > 0) {
+      for (const [oid, op] of Object.entries(next.openings)) {
+        if (droppedWalls.has(op.wallId)) delete next.openings[oid];
+      }
+      for (const [aid, a] of Object.entries(next.finishAssignments)) {
+        if (a.target.kind === 'wallSide' && droppedWalls.has(a.target.wallId)) {
+          delete next.finishAssignments[aid];
+        }
+      }
+    }
+
+    // Actualizăm buclele camerelor care treceau prin `nodeId`
+    for (const [rid, r] of Object.entries(next.rooms)) {
+      if (!r.nodeLoop.includes(nodeId)) continue;
+      const mapped = r.nodeLoop.map((id) => (id === nodeId ? targetId : id));
+      const deduped: string[] = [];
+      for (const id of mapped) {
+        if (deduped.length === 0 || deduped[deduped.length - 1] !== id) deduped.push(id);
+      }
+      if (deduped.length > 1 && deduped[0] === deduped[deduped.length - 1]) deduped.pop();
+      if (deduped.length >= 3) {
+        next.rooms[rid] = { ...r, nodeLoop: deduped };
+      }
+    }
+
+    delete next.nodes[nodeId];
+    return { ok: true, value: clampOpeningsToWalls(keepObjectsInRooms(doc, next)) };
+  }
+
   const moved = { ...doc, nodes: { ...doc.nodes, [nodeId]: { ...node, ...to } } };
-  return { ok: true, value: keepObjectsInRooms(doc, moved) };
+  return { ok: true, value: clampOpeningsToWalls(keepObjectsInRooms(doc, moved)) };
 }
 
 // ───────────── pereți ─────────────
@@ -135,7 +233,7 @@ export function addWall(
     heightMm,
     baseOffsetMm: 0,
   };
-  return { ok: true, value: { doc: next, wallId } };
+  return { ok: true, value: { doc: clampOpeningsToWalls(next), wallId } };
 }
 
 export interface WallPatch {
