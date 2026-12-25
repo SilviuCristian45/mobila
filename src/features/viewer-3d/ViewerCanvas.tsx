@@ -28,6 +28,7 @@ import {
 } from './gizmoMath';
 import { MaterialCache } from './materialCache';
 import { computeSunEnvironment, isLightFixtureRecipe } from './sunMath';
+import { ThirdPersonExplorer } from './ThirdPersonExplorer';
 
 const SELECT_COLOR = '#0f766e';
 
@@ -139,6 +140,8 @@ interface Props {
   shadows?: boolean;
   /** Mod plimbare la nivelul ochilor (1,65 m) cu W/A/S/D. */
   walkthrough?: boolean;
+  /** Mod prezentare Third-Person cu omuleț cu șapcă roșie (WASD + mouse). */
+  thirdPerson?: boolean;
   /** Secțiune 3D orizontală (Clipping Plane în metri, ex. 1.8 m; null = dezactivat). */
   sectionCutHeightM?: number | null;
   /** Confirmă mutarea finală în mm la eliberarea mouse-ului. */
@@ -257,6 +260,7 @@ function Scene({
   northDeg = 0,
   shadows = true,
   walkthrough = false,
+  thirdPerson = false,
   sectionCutHeightM = null,
   onGizmoDraggingChange,
   theme,
@@ -466,7 +470,10 @@ function Scene({
     () => computeSunEnvironment(sunHour, northDeg, hasExterior),
     [sunHour, northDeg, hasExterior],
   );
-  useEffect(() => invalidate(), [sunHour, northDeg, shadows, walkthrough, levelFilter, invalidate]);
+  useEffect(
+    () => invalidate(),
+    [sunHour, northDeg, shadows, walkthrough, thirdPerson, levelFilter, invalidate],
+  );
 
   // Intrare în modul Walk-through: plasează camera la 1,65 m înălțimea ochilor în centrul scenei
   useEffect(() => {
@@ -688,7 +695,15 @@ function Scene({
           decay={2}
         />
       ))}
-      <WalkthroughMover active={walkthrough} controls={controls} />
+      <WalkthroughMover active={walkthrough && !thirdPerson} controls={controls} />
+      <ThirdPersonExplorer
+        active={thirdPerson}
+        spawn={{
+          x: objects.bounds ? (objects.bounds.min[0] + objects.bounds.max[0]) / 2 : 0,
+          y: objects.bounds ? Math.max(0, objects.bounds.min[1]) : 0,
+          z: objects.bounds ? (objects.bounds.min[2] + objects.bounds.max[2]) / 2 : 0,
+        }}
+      />
       {groundPlane ? (
         <mesh
           position={[groundPlane.cx, -0.015, groundPlane.cz]}
@@ -839,7 +854,7 @@ function Scene({
       <OrbitControls
         ref={controls}
         makeDefault
-        enabled={!gizmoDragging}
+        enabled={!gizmoDragging && !thirdPerson}
         enableDamping={false}
         maxPolarAngle={Math.PI / 2 - 0.02}
         minDistance={0.5}
@@ -867,7 +882,7 @@ export default function ViewerCanvas(props: Props) {
   return (
     <Canvas
       shadows={props.shadows !== false}
-      frameloop="demand"
+      frameloop={props.thirdPerson ? 'always' : 'demand'}
       dpr={[1, 1.5]}
       camera={{ position: [6, 6, 8], fov: FOV, near: 0.05 }}
       gl={{ antialias: true, preserveDrawingBuffer: true }}

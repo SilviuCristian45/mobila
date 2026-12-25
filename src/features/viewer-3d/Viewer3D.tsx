@@ -171,6 +171,17 @@ export function Viewer3D({
   const [shadows, setShadows] = useState(true);
   const [sunOpen, setSunOpen] = useState(false);
   const [walkthrough, setWalkthrough] = useState(false);
+  const [thirdPerson, setThirdPerson] = useState(false);
+
+  // Tasta Escape iese rapid din modul Third-Person
+  useEffect(() => {
+    if (!thirdPerson) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setThirdPerson(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [thirdPerson]);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const levels = useMemo(() => sortedLevels(doc), [doc]);
   const activeLevelFilter = levelFilter && doc.levels[levelFilter] ? levelFilter : null;
@@ -466,13 +477,32 @@ export function Viewer3D({
                 size="xs"
                 className="rounded-full"
                 aria-pressed={walkthrough}
-                onClick={() => setWalkthrough((v) => !v)}
+                onClick={() => {
+                  setThirdPerson(false);
+                  setWalkthrough((v) => !v);
+                }}
                 disabled={controlsOff}
                 title="Mod plimbare la nivelul ochilor (W/A/S/D + tragere mouse)"
                 data-testid="viewer3d-walkthrough"
               >
                 <IconEye size={13} />
                 Plimbare
+              </Button>
+              <Button
+                variant={thirdPerson ? 'primary' : 'ghost'}
+                size="xs"
+                className="rounded-full"
+                aria-pressed={thirdPerson}
+                onClick={() => {
+                  setWalkthrough(false);
+                  setThirdPerson((v) => !v);
+                }}
+                disabled={controlsOff}
+                title="Tur Third-Person cu omuleț cu șapcă roșie (WASD / Săgeți + mouse)"
+                data-testid="viewer3d-third-person"
+              >
+                <span aria-hidden="true">🧢</span>
+                Tur Meșter
               </Button>
               <div className="relative">
                 <Button
@@ -782,6 +812,7 @@ export function Viewer3D({
                     northDeg={northDeg}
                     shadows={shadows}
                     walkthrough={walkthrough}
+                    thirdPerson={thirdPerson}
                     sectionCutHeightM={sectionCutM}
                     focusNonce={focusNonce}
                     onContextLost={() => setContextLost(true)}
@@ -804,6 +835,33 @@ export function Viewer3D({
                   />
                 </Suspense>
               </RenderBoundary>
+              {thirdPerson ? (
+                <div
+                  className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-full border border-red-300/80 bg-surface/95 px-3.5 py-1.5 text-[11px] font-medium text-stone-800 shadow-lg backdrop-blur-md"
+                  data-testid="viewer3d-third-person-hud"
+                >
+                  <span className="font-semibold text-red-700">🧢 Tur Meșter (3rd-Person)</span>
+                  <span className="text-stone-400">·</span>
+                  <span>
+                    <strong>WASD</strong> / Săgeți: mers
+                  </span>
+                  <span className="text-stone-400">·</span>
+                  <span>
+                    <strong>Shift</strong>: alergare · <strong>Space</strong>: săritură
+                  </span>
+                  <span className="text-stone-400">·</span>
+                  <span>
+                    <strong>Mouse</strong>: cameră &amp; zoom
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setThirdPerson(false)}
+                    className="ml-1 rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-semibold text-stone-800 hover:bg-stone-300"
+                  >
+                    Ieșire (Esc)
+                  </button>
+                </div>
+              ) : null}
               {contextLost ? (
                 <div
                   className="absolute inset-x-4 top-16 z-20 mx-auto max-w-lg"
