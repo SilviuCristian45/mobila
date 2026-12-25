@@ -26,6 +26,12 @@ export {
   type DeclareRoomInput,
   type DetectedRoomEnclosure,
 } from './detectRooms';
+export {
+  addCurvedBalcony,
+  glazeRoomExteriorWalls,
+  type GlazeBalconyOptions,
+  type NewCurvedBalconyInput,
+} from './balcony';
 import type { IdGenerator, NewRectRoom } from './types';
 
 /** Primul ID liber (nu există în `taken`); `null` dacă generatorul nu produce valori noi. */
@@ -429,7 +435,8 @@ export function openingCenterRange(
   return min <= max ? { min, max } : null;
 }
 
-/** Adaugă un gol în cel mai apropiat de mijloc loc liber al peretelui (respectă marja și distanța între goluri). */
+/** Adaugă un gol în cel mai apropiat de mijloc loc liber al peretelui (respectă marja și distanța între goluri).
+ * Pentru ferestre pe segmente scurte (ex. balcoane rotunde / poligonale), adaptează automat lățimea la spațiul disponibil. */
 export function addOpening(
   doc: ProjectDocument,
   wallId: string,
@@ -441,14 +448,26 @@ export function addOpening(
   const base = DEFAULT_OPENING[type];
   const heightMm = Math.min(base.heightMm, wall.heightMm - base.sillHeightMm);
   if (heightMm <= 0) return { ok: false, error: 'Peretele este prea jos pentru acest gol.' };
-  const range = openingCenterRange(doc, wallId, base.widthMm);
+  let widthMm = base.widthMm;
+  let range = openingCenterRange(doc, wallId, widthMm);
+  if (!range && type === 'window') {
+    const fp = analyzeGeometry(doc).footprints.get(wallId);
+    if (fp) {
+      const { lo, hi } = openingRange(fp, doc.settings.openingEdgeMarginMm);
+      const maxFit = Math.floor((hi - lo) / 10) * 10;
+      if (maxFit >= 250) {
+        widthMm = Math.min(base.widthMm, maxFit);
+        range = openingCenterRange(doc, wallId, widthMm);
+      }
+    }
+  }
   if (!range) return { ok: false, error: 'Peretele este prea scurt pentru acest gol.' };
   const gap = doc.settings.openingGapMm;
   const others = Object.values(doc.openings)
     .filter((o) => o.wallId === wallId)
     .sort((a, b) => a.offsetMm - b.offsetMm);
   const fits = (c: number) =>
-    others.every((o) => Math.abs(o.offsetMm - c) >= (o.widthMm + base.widthMm) / 2 + gap);
+    others.every((o) => Math.abs(o.offsetMm - c) >= (o.widthMm + widthMm) / 2 + gap);
   // candidați: mijlocul, apoi lipit de fiecare vecin (în ambele părți), apoi capetele intervalului
   const mid = Math.round((range.min + range.max) / 2);
   const candidates = [
@@ -456,7 +475,7 @@ export function addOpening(
     range.min,
     range.max,
     ...others.flatMap((o) => {
-      const d = Math.ceil((o.widthMm + base.widthMm) / 2 + gap);
+      const d = Math.ceil((o.widthMm + widthMm) / 2 + gap);
       return [o.offsetMm - d, o.offsetMm + d];
     }),
   ]
@@ -471,7 +490,7 @@ export function addOpening(
     wallId,
     type,
     offsetMm,
-    widthMm: base.widthMm,
+    widthMm,
     heightMm,
     sillHeightMm: base.sillHeightMm,
     ...(type === 'door' ? { swing: { hinge: 'start' as const, side: 'left' as const } } : {}),

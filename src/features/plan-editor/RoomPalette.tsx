@@ -49,6 +49,7 @@ export function RoomPalette({
   scope = 'interior',
   onPress,
   onPlaceCentered,
+  onAddCurvedBalcony,
 }: {
   unit: 'mm' | 'cm' | 'm';
   editable: boolean;
@@ -56,6 +57,7 @@ export function RoomPalette({
   scope?: 'interior' | 'exterior';
   onPress: (preset: RoomPreset, e: ReactPointerEvent<HTMLButtonElement>) => void;
   onPlaceCentered: (preset: RoomPreset) => void;
+  onAddCurvedBalcony?: () => void;
 }) {
   const exterior = scope === 'exterior';
   const presets = exterior ? EXTERIOR_ZONE_PRESETS : ROOM_PRESETS;
@@ -112,6 +114,34 @@ export function RoomPalette({
             </button>
           );
         })}
+        {onAddCurvedBalcony ? (
+          <button
+            type="button"
+            disabled={!editable}
+            title="Adaugă un balcon semirotund (320×150 cm) cu geamuri panoramice montate automat pe tot arcul"
+            data-testid="room-preset-curved-balcony"
+            onClick={onAddCurvedBalcony}
+            className="flex cursor-pointer flex-col items-center gap-1 rounded-xl border border-teal-300/80 bg-teal-50/50 p-2 text-center text-teal-950 transition-colors hover:border-teal-500 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <svg viewBox="0 0 40 28" className="h-7 w-10 shrink-0" aria-hidden="true">
+              <path
+                d="M5 6 H35 V12 Q35 24 20 24 Q5 24 5 12 Z"
+                className="fill-teal-100/80 stroke-teal-700"
+                strokeWidth="1.6"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M8 14 Q20 22 32 14"
+                fill="none"
+                className="stroke-sky-600"
+                strokeWidth="1.8"
+                strokeDasharray="3 2"
+              />
+            </svg>
+            <span className="line-clamp-1 text-xs font-semibold">Balcon rotund</span>
+            <span className="text-[10px] tabular-nums text-teal-800">cu geamuri</span>
+          </button>
+        ) : null}
       </div>
     </div>
   );

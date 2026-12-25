@@ -64,6 +64,7 @@ interface Props {
     name: string,
     type: Room['type'],
   ) => string | null;
+  onGlazeRoom?: (roomId: string) => string | null;
 }
 
 function DeclareEnclosureCard({
@@ -504,7 +505,15 @@ function OpeningPanel({ doc, id, editable, run, select, onDelete }: Props & { id
   );
 }
 
-function RoomPanel({ doc, geometry, id, editable, run, onDelete }: Props & { id: string }) {
+function RoomPanel({
+  doc,
+  geometry,
+  id,
+  editable,
+  run,
+  onDelete,
+  onGlazeRoom,
+}: Props & { id: string }) {
   const [rotateError, setRotateError] = useState<string | null>(null);
   const rotate = (turns: number) =>
     setRotateError(run('Rotește camera', (d) => rotateRoom(d, id, turns)));
@@ -615,6 +624,25 @@ function RoomPanel({ doc, geometry, id, editable, run, onDelete }: Props & { id:
           </p>
         ) : null}
       </InspectorSection>
+
+      {onGlazeRoom ? (
+        <InspectorSection title="Geamuri balcon">
+          <Button
+            size="sm"
+            variant="secondary"
+            className="w-full"
+            disabled={!editable}
+            data-testid="room-glaze-balcony"
+            title="Pune automat ferestre panoramice potrivite pe toți pereții exteriori liberi (inclusiv pe segmente scurte de balcon rotund)"
+            onClick={() => {
+              const err = onGlazeRoom(id);
+              setRotateError(err ?? null);
+            }}
+          >
+            + Închide cu geamuri (Balcon)
+          </Button>
+        </InspectorSection>
+      ) : null}
 
       <div className="border-t border-stone-200/80 pt-2.5">
         <Button
