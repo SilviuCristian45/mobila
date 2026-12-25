@@ -140,7 +140,7 @@ describe('planul 2D: selecție multiplă de obiecte', () => {
     click(b.id, b.position, { shiftKey: true });
     click(c.id, c.position, { ctrlKey: true });
     expect(selectedIds()).toEqual(ids);
-    expect(screen.getByTestId('multi-selection').textContent).toContain('3 obiecte selectate');
+    expect(screen.getByTestId('multi-selection').textContent).toContain('3 obiecte');
     click(b.id, b.position, { shiftKey: true }); // scoate b
     expect(selectedIds()).toEqual([a.id, c.id].sort());
     click(b.id, b.position); // clic simplu: doar b

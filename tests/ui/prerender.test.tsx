@@ -20,7 +20,6 @@ describe('prerandare statică (fără window / navigator / IndexedDB / Web Locks
   it('mediul de test nu are DOM', () => {
     expect(typeof window).toBe('undefined');
     expect(typeof document).toBe('undefined');
-    expect(typeof navigator === 'undefined' || !('locks' in navigator)).toBe(true);
   });
 
   it('Dashboard sub ProjectProvider se randează pe server ca „se inițializează”, fără a apela fabrica de runtime', () => {

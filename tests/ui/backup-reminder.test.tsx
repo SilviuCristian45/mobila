@@ -94,6 +94,8 @@ describe('shouldRemind (pură)', () => {
 describe('memento în editor', () => {
   async function open(record?: object) {
     const e = uiEnv();
+    // Sincronizăm ceasul fals cu ora reală (Date.now) folosită de backupSnapshot în componentă
+    await e.clock.advance(Math.max(0, Date.now() - e.clock.nowMs()));
     const r = await e.tab.manager.importFile(exportProject(studioProject(), META));
     if (!r.ok) throw new Error('seed');
     if (record) localStorage.setItem(`rc:backup:${r.value.id}`, JSON.stringify(record));
