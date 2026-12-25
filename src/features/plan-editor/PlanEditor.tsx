@@ -12,6 +12,8 @@ import {
   applyFinish,
   auditProject,
   classifyObjectLayer,
+  declareRoomFromLoop,
+  detectUndeclaredRooms,
   footprintOfObject,
   moveNode,
   moveObjects,
@@ -26,12 +28,14 @@ import {
   updateObject,
   updateOpening,
   withNodePositions,
+  type DetectedRoomEnclosure,
   type Finish,
   type ObjectLayer,
   type OpeningType,
   type ProjectDocument,
   type Pt,
   type Result,
+  type Room,
 } from '@/domain';
 import { BUILTIN_ITEMS } from '@/catalog';
 import { formatLength } from '@/lib/format';
@@ -468,6 +472,25 @@ export function PlanEditor({
         return r.ok ? { ok: true, value: { doc: r.value.doc, id: r.value.wallId } } : r;
       }),
     [addAndSelect, genId, activeLevelId],
+  );
+
+  const [quickDeclareType, setQuickDeclareType] = useState<Room['type']>('kitchen');
+  const undeclaredRooms = useMemo(
+    () => detectUndeclaredRooms(doc, activeLevelId),
+    [doc, activeLevelId],
+  );
+
+  const onDeclareRoom = useCallback(
+    (enclosure: DetectedRoomEnclosure, name: string, type: Room['type']): string | null =>
+      addAndSelect(`Declară încăperea „${name}”`, 'room', (d) => {
+        const r = declareRoomFromLoop(
+          d,
+          { levelId: enclosure.levelId, nodeLoop: enclosure.nodeLoop, name, type },
+          genId,
+        );
+        return r.ok ? { ok: true, value: { doc: r.value.doc, id: r.value.roomId } } : r;
+      }),
+    [addAndSelect, genId],
   );
 
   const onAddRoom = useCallback(
@@ -1675,6 +1698,57 @@ export function PlanEditor({
                 </div>
               ) : null}
 
+              {editable && undeclaredRooms.length > 0 && !placing && !draft ? (
+                <div
+                  className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full border border-teal-500/50 bg-surface/95 px-3 py-1.5 text-xs shadow-md backdrop-blur-md"
+                  data-testid="undeclared-room-banner"
+                >
+                  <span className="font-semibold text-teal-900">
+                    Contur închis din pereți (~{undeclaredRooms[0]!.areaM2} m²)
+                    {undeclaredRooms.length > 1 ? ` (+${undeclaredRooms.length - 1})` : ''}
+                  </span>
+                  <select
+                    value={quickDeclareType}
+                    onChange={(e) => setQuickDeclareType(e.target.value as Room['type'])}
+                    aria-label="Tip încăpere de declarat"
+                    data-testid="quick-declare-room-type"
+                    className="h-7 rounded-full border border-teal-300 bg-surface-subtle px-2.5 text-xs font-medium text-stone-900"
+                  >
+                    <option value="kitchen">Bucătărie</option>
+                    <option value="living">Living</option>
+                    <option value="bedroom">Dormitor</option>
+                    <option value="bathroom">Baie</option>
+                    <option value="hall">Hol</option>
+                    <option value="office">Birou</option>
+                    <option value="storage">Debara</option>
+                    <option value="other">Altă încăpere</option>
+                  </select>
+                  <Button
+                    size="xs"
+                    variant="primary"
+                    className="rounded-full"
+                    data-testid="quick-declare-room-btn"
+                    onClick={() => {
+                      const enc = undeclaredRooms[0]!;
+                      const labels: Record<Room['type'], string> = {
+                        living: 'Living',
+                        bedroom: 'Dormitor',
+                        kitchen: 'Bucătărie',
+                        bathroom: 'Baie',
+                        hall: 'Hol',
+                        office: 'Birou',
+                        storage: 'Debara',
+                        other: 'Încăpere',
+                      };
+                      const err = onDeclareRoom(enc, labels[quickDeclareType], quickDeclareType);
+                      if (err) setNotice({ tone: 'error', text: err });
+                    }}
+                  >
+                    Declară cameră
+                  </Button>
+                </div>
+              ) : null}
+
               {Object.keys(doc.nodes).length === 0 && Object.keys(doc.objects).length === 0 ? (
                 <div
                   className="pointer-events-auto mt-10 max-w-md rounded-2xl border border-stone-200/90 bg-surface/95 p-4 text-center shadow-lg backdrop-blur-md"
@@ -1949,6 +2023,8 @@ export function PlanEditor({
                   }}
                   onAddRoom={onAddRoom}
                   onAddWall={onAddWall}
+                  undeclaredRooms={undeclaredRooms}
+                  onDeclareRoom={onDeclareRoom}
                 />
               ) : null}
             </div>

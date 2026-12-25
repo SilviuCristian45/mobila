@@ -12,6 +12,7 @@ import {
   updateRoom,
   updateWall,
   withNodePositions,
+  type DetectedRoomEnclosure,
   type GeometryModel,
   type OpeningType,
   type ProjectDocument,
@@ -57,6 +58,102 @@ interface Props {
   onAddOpening: (wallId: string, type: OpeningType) => void;
   onDelete: () => void;
   onWallFromNode: (nodeId: string) => void;
+  undeclaredRooms?: readonly DetectedRoomEnclosure[];
+  onDeclareRoom?: (
+    enclosure: DetectedRoomEnclosure,
+    name: string,
+    type: Room['type'],
+  ) => string | null;
+}
+
+function DeclareEnclosureCard({
+  enclosure,
+  index,
+  total,
+  editable,
+  onDeclare,
+}: {
+  enclosure: DetectedRoomEnclosure;
+  index: number;
+  total: number;
+  editable: boolean;
+  onDeclare: (enclosure: DetectedRoomEnclosure, name: string, type: Room['type']) => string | null;
+}) {
+  const [type, setType] = useState<Room['type']>('kitchen');
+  const [name, setName] = useState('Bucătărie');
+  const [customName, setCustomName] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const onTypeChange = (nextType: Room['type']) => {
+    setType(nextType);
+    if (!customName) {
+      const lbl = ROOM_TYPES.find((r) => r.value === nextType)?.label ?? 'Încăpere';
+      setName(lbl);
+    }
+  };
+
+  return (
+    <div
+      className="space-y-2 rounded-xl border border-teal-300 bg-teal-50/70 p-2.5 text-xs"
+      data-testid={`declare-enclosure-${index}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-semibold text-teal-950">
+          Contur închis{total > 1 ? ` #${index + 1}` : ''}
+        </span>
+        <span className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold tabular-nums text-teal-900">
+          ~{enclosure.areaM2} m² · {enclosure.wallIds.length} pereți
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <label className="space-y-0.5">
+          <span className="text-[10px] font-medium text-teal-900">Tip încăpere</span>
+          <select
+            value={type}
+            disabled={!editable}
+            onChange={(e) => onTypeChange(e.target.value as Room['type'])}
+            data-testid={`declare-type-${index}`}
+            className="h-8 w-full rounded-lg border border-teal-300 bg-surface px-2 text-xs text-stone-900"
+          >
+            {ROOM_TYPES.map((rt) => (
+              <option key={rt.value} value={rt.value}>
+                {rt.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-0.5">
+          <span className="text-[10px] font-medium text-teal-900">Nume</span>
+          <input
+            type="text"
+            value={name}
+            disabled={!editable}
+            onChange={(e) => {
+              setName(e.target.value);
+              setCustomName(true);
+            }}
+            placeholder="ex. Bucătărie"
+            data-testid={`declare-name-${index}`}
+            className="h-8 w-full rounded-lg border border-teal-300 bg-surface px-2 text-xs text-stone-900"
+          />
+        </label>
+      </div>
+      {err ? <p className="text-[11px] text-red-700">{err}</p> : null}
+      <Button
+        size="sm"
+        variant="primary"
+        className="w-full"
+        disabled={!editable}
+        data-testid={`declare-submit-${index}`}
+        onClick={() => {
+          const msg = onDeclare(enclosure, name.trim() || 'Încăpere', type);
+          setErr(msg);
+        }}
+      >
+        Declară ca încăpere
+      </Button>
+    </div>
+  );
 }
 
 function PanelHeader({ title, subtitle }: { title: string; subtitle?: string }) {
@@ -150,6 +247,8 @@ function WallPanel({
   select,
   onAddOpening,
   onDelete,
+  undeclaredRooms = [],
+  onDeclareRoom,
 }: Props & { id: string }) {
   const wall = doc.walls[id];
   const fp = geometry.footprints.get(id);
@@ -160,10 +259,25 @@ function WallPanel({
   const b = doc.nodes[wall.endNodeId];
   const axis = a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0;
   const rooms = roomsUsingWall(doc, id);
+  const touchingUndeclared = undeclaredRooms.filter((u) => u.wallIds.includes(id));
   const openings = Object.values(doc.openings).filter((o) => o.wallId === id);
   return (
     <div className="space-y-3" data-testid="panel-wall">
       <PanelHeader title="Perete" subtitle={formatLength(axis, unit)} />
+      {onDeclareRoom && touchingUndeclared.length > 0 ? (
+        <div className="space-y-2">
+          {touchingUndeclared.map((enc, idx) => (
+            <DeclareEnclosureCard
+              key={enc.id}
+              enclosure={enc}
+              index={idx}
+              total={touchingUndeclared.length}
+              editable={editable}
+              onDeclare={onDeclareRoom}
+            />
+          ))}
+        </div>
+      ) : null}
       <dl className="space-y-1 rounded-lg bg-surface-subtle p-2.5">
         <StatRow k="Lungime axă" v={formatLength(axis, unit)} testId="wall-axis" />
         {fp ? (
@@ -718,13 +832,31 @@ export function PropertiesPanel(
   else if (selection?.kind === 'room') body = <RoomPanel {...props} id={selection.id} />;
   else
     body = (
-      <AddPanel
-        doc={doc}
-        editable={props.editable}
-        run={props.run}
-        onAddRoom={props.onAddRoom}
-        onAddWall={props.onAddWall}
-      />
+      <div className="space-y-3">
+        {props.onDeclareRoom && (props.undeclaredRooms?.length ?? 0) > 0 ? (
+          <InspectorSection title="Încăperi detectate din pereți">
+            <div className="space-y-2">
+              {props.undeclaredRooms!.map((enc, idx) => (
+                <DeclareEnclosureCard
+                  key={enc.id}
+                  enclosure={enc}
+                  index={idx}
+                  total={props.undeclaredRooms!.length}
+                  editable={props.editable}
+                  onDeclare={props.onDeclareRoom!}
+                />
+              ))}
+            </div>
+          </InspectorSection>
+        ) : null}
+        <AddPanel
+          doc={doc}
+          editable={props.editable}
+          run={props.run}
+          onAddRoom={props.onAddRoom}
+          onAddWall={props.onAddWall}
+        />
+      </div>
     );
   return (
     <div data-testid="properties" className="space-y-3">

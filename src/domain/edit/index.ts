@@ -20,6 +20,12 @@ import { keepObjectsInRooms } from './keepInside';
 import { addPolyRoomShared, addRectRoomShared, axesFromInteriorPolygon } from './shared';
 
 export type { IdGenerator, NewRectRoom } from './types';
+export {
+  declareRoomFromLoop,
+  detectUndeclaredRooms,
+  type DeclareRoomInput,
+  type DetectedRoomEnclosure,
+} from './detectRooms';
 import type { IdGenerator, NewRectRoom } from './types';
 
 /** Primul ID liber (nu există în `taken`); `null` dacă generatorul nu produce valori noi. */
