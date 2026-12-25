@@ -1,6 +1,7 @@
 // Export planșă 2D cotată la scară (SVG / Print PDF) pe specialități: Arhitectură, Plan electric, Plan termic/sanitar, Mobilare.
 import {
   analyzeMepNetworks,
+  classifyInteriorWalls,
   classifyObjectLayer,
   type GeometryModel,
   type ObjectLayer,
@@ -10,6 +11,20 @@ import {
 import { formatAreaM2, formatLength } from '@/lib/format';
 
 export type SheetDiscipline = 'architecture' | 'electrical' | 'thermal_plumbing' | 'furniture';
+
+export type WallHatchPattern = 'none' | 'diagonal' | 'cross' | 'masonry';
+
+export interface WallRenderOptions {
+  hatchPattern: WallHatchPattern;
+  hollowInteriorWalls: boolean;
+}
+
+export const WALL_HATCH_LABELS: Readonly<Record<WallHatchPattern, string>> = {
+  none: 'Plin (standard)',
+  diagonal: 'Hașură diagonală 45°',
+  cross: 'Hașură încrucișată (beton)',
+  masonry: 'Hașură zidărie',
+};
 
 export const DISCIPLINE_LABELS: Record<SheetDiscipline, string> = {
   architecture: 'Plan Arhitectură',
@@ -38,9 +53,19 @@ const esc = (s: string) =>
 export function buildArchitecturalSheetSvg(
   doc: ProjectDocument,
   geometry: GeometryModel,
-  opts: { levelId: string; discipline: SheetDiscipline; scale: 50 | 100 },
+  opts: {
+    levelId: string;
+    discipline: SheetDiscipline;
+    scale: 50 | 100;
+    wallRender?: WallRenderOptions;
+  },
 ): string {
   const { levelId, discipline, scale } = opts;
+  const wallRender: WallRenderOptions = opts.wallRender ?? {
+    hatchPattern: discipline === 'architecture' ? 'diagonal' : 'none',
+    hollowInteriorWalls: discipline === 'architecture',
+  };
+  const interiorWallIds = classifyInteriorWalls(doc, geometry);
   const W = 1188; // A3 landscape proportions (420×297 mm)
   const H = 840;
   const pad = 42;
@@ -95,6 +120,24 @@ export function buildArchitecturalSheetSvg(
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="background:#ffffff;font-family:system-ui,-apple-system,sans-serif">`,
   );
+  // Definiții hașuri arhitecturale pentru planul de construcție
+  parts.push(
+    `<defs>` +
+      `<pattern id="sheet-hatch-diagonal" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
+      `<rect width="8" height="8" fill="#f5f5f4"/>` +
+      `<line x1="0" y1="0" x2="0" y2="8" stroke="#292524" stroke-width="1.2"/>` +
+      `</pattern>` +
+      `<pattern id="sheet-hatch-cross" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
+      `<rect width="8" height="8" fill="#f5f5f4"/>` +
+      `<line x1="0" y1="0" x2="0" y2="8" stroke="#292524" stroke-width="1"/>` +
+      `<line x1="0" y1="0" x2="8" y2="0" stroke="#44403c" stroke-width="0.9"/>` +
+      `</pattern>` +
+      `<pattern id="sheet-hatch-masonry" width="14" height="8" patternUnits="userSpaceOnUse">` +
+      `<rect width="14" height="8" fill="#f5f5f4"/>` +
+      `<path d="M 0 0 L 14 0 M 0 4 L 14 4 M 7 0 L 7 4 M 0 4 L 0 8 M 14 4 L 14 8" fill="none" stroke="#292524" stroke-width="0.9"/>` +
+      `</pattern>` +
+      `</defs>`,
+  );
   // Chenar exterior planșă
   parts.push(
     `<rect x="14" y="14" width="${W - 28}" height="${H - 28}" fill="#ffffff" stroke="#1c1917" stroke-width="2"/>`,
@@ -131,12 +174,17 @@ export function buildArchitecturalSheetSvg(
     }
   }
 
-  // Pereți
+  // Pereți (exteriori cu hașură opțională, interiori goi dacă este activat)
+  const extFill =
+    wallRender.hatchPattern === 'none' ? '#44403c' : `url(#sheet-hatch-${wallRender.hatchPattern})`;
   for (const w of walls) {
     const fp = geometry.footprints.get(w.id);
     if (!fp) continue;
+    const isInterior = interiorWallIds.has(w.id);
+    const fill = isInterior && wallRender.hollowInteriorWalls ? '#ffffff' : extFill;
+    const strokeW = isInterior && wallRender.hollowInteriorWalls ? '1.4' : '1.2';
     parts.push(
-      `<polygon points="${polyPts(fp.polygon)}" fill="#44403c" stroke="#1c1917" stroke-width="1"/>`,
+      `<polygon points="${polyPts(fp.polygon)}" fill="${fill}" stroke="#1c1917" stroke-width="${strokeW}" stroke-linejoin="round"/>`,
     );
   }
 

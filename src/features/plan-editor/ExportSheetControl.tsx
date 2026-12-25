@@ -6,7 +6,14 @@ import { downloadTextFile, safeFileStem } from '@/lib/download';
 import { Button } from '@/ui/Button';
 import { IconDownload } from '@/ui/icons';
 import { buildDiyDossierHtml } from './diyDossier';
-import { buildArchitecturalSheetSvg, DISCIPLINE_LABELS, type SheetDiscipline } from './exportSheet';
+import {
+  buildArchitecturalSheetSvg,
+  DISCIPLINE_LABELS,
+  WALL_HATCH_LABELS,
+  type SheetDiscipline,
+  type WallHatchPattern,
+  type WallRenderOptions,
+} from './exportSheet';
 
 const DISCIPLINES: readonly SheetDiscipline[] = [
   'architecture',
@@ -20,16 +27,32 @@ export function ExportSheetControl({
   doc,
   geometry,
   levelId,
+  wallRender,
 }: {
   doc: ProjectDocument;
   geometry: GeometryModel;
   levelId: string;
+  wallRender?: WallRenderOptions;
 }) {
   const [open, setOpen] = useState(false);
   const [discipline, setDiscipline] = useState<SheetDiscipline>('architecture');
   const [scale, setScale] = useState<50 | 100>(50);
+  const [hatchPattern, setHatchPattern] = useState<WallHatchPattern>(
+    wallRender?.hatchPattern && wallRender.hatchPattern !== 'none'
+      ? wallRender.hatchPattern
+      : 'diagonal',
+  );
+  const [hollowInteriorWalls, setHollowInteriorWalls] = useState<boolean>(
+    wallRender?.hollowInteriorWalls ?? true,
+  );
 
-  const generate = () => buildArchitecturalSheetSvg(doc, geometry, { levelId, discipline, scale });
+  const generate = () =>
+    buildArchitecturalSheetSvg(doc, geometry, {
+      levelId,
+      discipline,
+      scale,
+      wallRender: { hatchPattern, hollowInteriorWalls },
+    });
 
   const handleDownloadSvg = () => {
     const svg = generate();
@@ -149,6 +172,38 @@ export function ExportSheetControl({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="space-y-1.5 border-t border-stone-200/80 pt-2">
+            <label
+              htmlFor="sheet-hatch"
+              className="block text-[11px] font-medium text-stone-700"
+            >
+              Hașurare pereți (Plan construcție)
+            </label>
+            <select
+              id="sheet-hatch"
+              value={hatchPattern}
+              onChange={(e) => setHatchPattern(e.target.value as WallHatchPattern)}
+              data-testid="sheet-hatch-select"
+              className="w-full rounded-lg border border-stone-200 bg-surface-subtle px-2 py-1.5 text-xs text-stone-800"
+            >
+              {(['none', 'diagonal', 'cross', 'masonry'] as const).map((p) => (
+                <option key={p} value={p}>
+                  {WALL_HATCH_LABELS[p]}
+                </option>
+              ))}
+            </select>
+            <label className="flex cursor-pointer items-center gap-2 text-[11px] text-stone-700">
+              <input
+                type="checkbox"
+                checked={hollowInteriorWalls}
+                onChange={(e) => setHollowInteriorWalls(e.target.checked)}
+                data-testid="sheet-hollow-interior-toggle"
+                className="rounded border-stone-300 text-teal-700 focus:ring-teal-600"
+              />
+              <span>Pereți interiori goi (contur alb)</span>
+            </label>
           </div>
 
           <div className="grid grid-cols-2 gap-1.5 pt-0.5">

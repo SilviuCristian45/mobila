@@ -53,9 +53,12 @@ export function ProjectCutAtelierModal({
         material: p.material,
         lengthMm: p.lengthMm,
         widthMm: p.widthMm,
+        cutLengthMm: p.cutLengthMm,
+        cutWidthMm: p.cutWidthMm,
         thicknessMm: p.thicknessMm,
         qty: p.qty,
         grain: p.grain,
+        grainGroup: p.grainGroup,
         edges: p.edges,
       })),
     );

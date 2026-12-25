@@ -16,6 +16,8 @@ import { computeSheetNesting, type NestingInputPanel, type NestingSummary } from
 export * from './materials';
 export * from './assembly';
 export * from './nesting';
+export * from './dfm';
+export * from './drilling';
 
 export interface CutPanel {
   id: string;
@@ -24,11 +26,20 @@ export interface CutPanel {
   materialId: string;
   material: string;
   family: FurnitureMaterialFamily;
+  /** Lungime finită cu cant aplicat (mm). */
   lengthMm: number;
+  /** Lățime finită cu cant aplicat (mm). */
   widthMm: number;
+  /** Lungime efectivă de debitare pe circular (după scăderea cantului & prefrezare). */
+  cutLengthMm: number;
+  /** Lățime efectivă de debitare pe circular (după scăderea cantului & prefrezare). */
+  cutWidthMm: number;
   thicknessMm: number;
   qty: number;
   grain: GrainDirection;
+  grainGroup?: string;
+  topSlopeMm?: number;
+  cutoutSummary?: string;
   edges: CustomPartEdges;
   edgeSummary: string;
   /** Metri liniari de cant ABS (0.4 mm + 2 mm) per bucată, în mm. */
@@ -87,7 +98,7 @@ export interface CutListSummary {
   edgeBand04Ml: number;
   /** Metri liniari cant ABS 2 mm. */
   edgeBand2Ml: number;
-  /** Defalcare realistă cost (bani RON, prețuri demonstrative per familie & grosime). */
+  /** Defalcare realistă cost (bani RON, prețuri demonstrative sau proprii per atelier). */
   cost: {
     boardsMinor: number;
     backMinor: number;
@@ -96,6 +107,15 @@ export interface CutListSummary {
     hardwareMinor: number;
     cuttingMinor: number;
     totalMinor: number;
+  };
+  /** Ofertă comercială pentru client (cost intern + manoperă + marjă/adaos). */
+  clientQuote: {
+    internalCostMinor: number;
+    laborMinor: number;
+    subtotalMinor: number;
+    markupPct: number;
+    markupMinor: number;
+    clientTotalMinor: number;
   };
 }
 
@@ -133,11 +153,45 @@ function computeEdgeLengths(
   return { edge04, edge2, total: edge04 + edge2 };
 }
 
+function edgeThicknessMm(t: EdgeBandThickness): number {
+  if (t === '2') return 2;
+  if (t === '0.4') return 0.4;
+  return 0;
+}
+
+function computeCutDims(
+  lengthMm: number,
+  widthMm: number,
+  edges: CustomPartEdges,
+  deductEdgeBand: boolean,
+  preMillingMm: number,
+): { cutLengthMm: number; cutWidthMm: number } {
+  if (!deductEdgeBand) return { cutLengthMm: lengthMm, cutWidthMm: widthMm };
+  const netDeduct = (t: EdgeBandThickness) => {
+    const et = edgeThicknessMm(t);
+    if (et <= 0) return 0;
+    // Prefrezarea ia din placă înainte de lipirea cantului: scăderea netă = max(0, cant - prefrezare)
+    return Math.max(0, et - preMillingMm);
+  };
+  // front & back sunt pe latura lungă => reduc widthMm; left & right sunt pe latura scurtă => reduc lengthMm
+  const deductW = netDeduct(edges.front) + netDeduct(edges.back);
+  const deductL = netDeduct(edges.left) + netDeduct(edges.right);
+  return {
+    cutLengthMm: Math.max(30, Math.round(lengthMm - deductL)),
+    cutWidthMm: Math.max(30, Math.round(widthMm - deductW)),
+  };
+}
+
 /**
  * Calculează lista completă de debitare (Cut List), optimizarea 2D pe coli, feroneria
  * și costul real pentru un ansamblu Puzzle (`CustomAssembly`).
  */
 export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary {
+  const ws = assembly.workshop;
+  const deductEdgeBand = ws?.deductEdgeBand ?? false;
+  const preMillingMm = ws?.preMillingMm ?? 0;
+  const priceOverrides = ws?.materialPriceOverrides ?? {};
+
   const rawPanels: Array<{
     part: string;
     role: CutPanel['role'];
@@ -147,6 +201,9 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
     thicknessMm: number;
     qty: number;
     grain: GrainDirection;
+    grainGroup?: string;
+    topSlopeMm?: number;
+    cutoutSummary?: string;
     edges: CustomPartEdges;
   }> = [];
 
@@ -171,12 +228,12 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
     qty: number,
     grain: GrainDirection,
     edges: CustomPartEdges,
+    extra?: { grainGroup?: string; topSlopeMm?: number; cutoutSummary?: string },
   ) => {
     if (qty <= 0) return;
     const a = Math.max(30, Math.round(dimA));
     const b = Math.max(30, Math.round(dimB));
-    // Dacă fibra nu impune altfel, `lengthMm >= widthMm`
-    const keepOrder = grain !== 'none';
+    const keepOrder = grain !== 'none' || Boolean(extra?.grainGroup);
     const lengthMm = keepOrder ? a : Math.max(a, b);
     const widthMm = keepOrder ? b : Math.min(a, b);
     rawPanels.push({
@@ -188,6 +245,9 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
       thicknessMm: Math.max(2, Math.round(thicknessMm)),
       qty,
       grain,
+      ...(extra?.grainGroup ? { grainGroup: extra.grainGroup } : {}),
+      ...(extra?.topSlopeMm ? { topSlopeMm: extra.topSlopeMm } : {}),
+      ...(extra?.cutoutSummary ? { cutoutSummary: extra.cutoutSummary } : {}),
       edges,
     });
   };
@@ -196,12 +256,41 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
   const backMatId = assembly.defaults.backMaterialId;
   let structuralBoardsCount = 0;
   let slidingDoorsCount = 0;
+  let totalLedMm = 0;
+
+  const hingeLabelFor = (overlay?: string, angle?: number): { id: string; name: string; price: number } => {
+    const ov = overlay === 'inset' ? 'îngropată' : overlay === 'half' ? 'semi-aplicată' : 'aplicată';
+    if (angle && angle >= 155) {
+      return {
+        id: `hinges-${overlay ?? 'full'}-${angle}`,
+        name: `Balama ${ov} ${angle}° cu amortizare (zero-protrusion)`,
+        price: 3800,
+      };
+    }
+    return {
+      id: `hinges-${overlay ?? 'full'}`,
+      name: `Balama ${ov} 110° cu amortizare (soft-close)`,
+      price: 1850,
+    };
+  };
 
   for (const p of assembly.parts) {
     const matId = resolvePartMaterialId(assembly, p);
     const effW = p.rotationDeg === 90 ? p.depthMm : p.widthMm;
     const effD = p.rotationDeg === 90 ? p.widthMm : p.depthMm;
     const effH = p.heightMm;
+    const cutoutSummary =
+      p.cutouts && p.cutouts.length > 0
+        ? p.cutouts.map((c) => `${c.kind}(${c.widthMm}×${c.heightMm})`).join(', ')
+        : undefined;
+    for (const c of p.cutouts ?? []) {
+      if (c.kind === 'led_channel') totalLedMm += Math.max(c.widthMm, c.heightMm);
+    }
+    const extraMeta = {
+      ...(p.grainGroup ? { grainGroup: p.grainGroup } : {}),
+      ...(p.topSlopeMm ? { topSlopeMm: p.topSlopeMm } : {}),
+      ...(cutoutSummary ? { cutoutSummary } : {}),
+    };
 
     if (p.kind === 'horizontal') {
       structuralBoardsCount++;
@@ -215,16 +304,21 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
         1,
         p.grain,
         p.edges,
+        extraMeta,
       );
     } else if (p.kind === 'vertical') {
       structuralBoardsCount++;
-      pushRaw(p.name, 'body', matId, effH, effD, p.thicknessMm, 1, p.grain, p.edges);
+      pushRaw(p.name, 'body', matId, effH, effD, p.thicknessMm, 1, p.grain, p.edges, extraMeta);
+    } else if (p.kind === 'filler') {
+      structuralBoardsCount++;
+      pushRaw(p.name, 'front', matId, effH, effW, p.thicknessMm, 1, p.grain, p.edges, extraMeta);
     } else if (p.kind === 'back') {
-      pushRaw(p.name, 'back', matId, effH, effW, p.thicknessMm, 1, p.grain, p.edges);
+      pushRaw(p.name, 'back', matId, effH, effW, p.thicknessMm, 1, p.grain, p.edges, extraMeta);
     } else if (p.kind === 'door_left' || p.kind === 'door_right') {
-      pushRaw(p.name, 'front', matId, effH, effW, p.thicknessMm, 1, p.grain, p.edges);
+      pushRaw(p.name, 'front', matId, effH, effW, p.thicknessMm, 1, p.grain, p.edges, extraMeta);
       const hinges = effH > 2000 ? 5 : effH > 1500 ? 4 : effH > 900 ? 3 : 2;
-      addHw('hinges', 'Balama aplicată cu amortizare (soft-close)', hinges, 'buc', 1850);
+      const hl = hingeLabelFor(p.doorOverlay, p.hingeAngleDeg);
+      addHw(hl.id, hl.name, hinges, 'buc', hl.price);
       if (p.handleStyle === 'push') {
         addHw('push', 'Sistem push-to-open (Tip-On)', 1, 'buc', 2400);
       } else if (p.handleStyle === 'gola') {
@@ -235,9 +329,21 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
     } else if (p.kind === 'door_double') {
       const gap = p.frontGapMm ?? assembly.defaults.frontGapMm;
       const leafW = Math.max(80, Math.floor((effW - gap) / 2));
-      pushRaw(`${p.name} (foaie)`, 'front', matId, effH, leafW, p.thicknessMm, 2, p.grain, p.edges);
+      pushRaw(
+        `${p.name} (foaie)`,
+        'front',
+        matId,
+        effH,
+        leafW,
+        p.thicknessMm,
+        2,
+        p.grain,
+        p.edges,
+        extraMeta,
+      );
       const hinges = (effH > 2000 ? 5 : effH > 1500 ? 4 : effH > 900 ? 3 : 2) * 2;
-      addHw('hinges', 'Balama aplicată cu amortizare (soft-close)', hinges, 'buc', 1850);
+      const hl = hingeLabelFor(p.doorOverlay, p.hingeAngleDeg);
+      addHw(hl.id, hl.name, hinges, 'buc', hl.price);
       if (p.handleStyle === 'push') {
         addHw('push', 'Sistem push-to-open (Tip-On)', 2, 'buc', 2400);
       } else if (p.handleStyle === 'gola') {
@@ -247,11 +353,10 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
       }
     } else if (p.kind === 'door_sliding') {
       slidingDoorsCount++;
-      pushRaw(p.name, 'front', matId, effH, effW, p.thicknessMm, 1, p.grain, p.edges);
+      pushRaw(p.name, 'front', matId, effH, effW, p.thicknessMm, 1, p.grain, p.edges, extraMeta);
     } else if (p.kind === 'door_glass') {
       const stileW = Math.min(70, Math.max(40, Math.round(effW * 0.14)));
       const glassMatId = p.glassMaterialId ?? 'mat.furn.glass-clear';
-      // Ramă (2 montanți verticali + 2 traverse orizontale)
       pushRaw(
         `${p.name} — ramă verticală`,
         'front',
@@ -274,7 +379,6 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
         p.grain,
         p.edges,
       );
-      // Sticlă / oglindă centrală
       const glassSpec = getFurnitureMaterialSpec(glassMatId);
       pushRaw(
         `${p.name} — panou ${glassSpec.name}`,
@@ -288,14 +392,11 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
         { front: 'none', back: 'none', left: 'none', right: 'none' },
       );
       const hinges = effH > 2000 ? 5 : effH > 1500 ? 4 : effH > 900 ? 3 : 2;
-      addHw('hinges', 'Balama aplicată cu amortizare (soft-close)', hinges, 'buc', 1850);
+      const hl = hingeLabelFor(p.doorOverlay, p.hingeAngleDeg);
+      addHw(hl.id, hl.name, hinges, 'buc', hl.price);
       if (p.handleStyle === 'push') addHw('push', 'Sistem push-to-open (Tip-On)', 1, 'buc', 2400);
       else addHw('handles', 'Mâner mobilier', 1, 'buc', 3200);
     } else if (p.kind === 'drawer') {
-      // Sertar complet: front + 2 laterale + 2 spate/față interioară + fund PFL + glisiere + mâner
-      const boxH = Math.max(70, Math.min(effH - 35, 160));
-      const boxD = Math.max(150, effD - 45);
-      const boxInnerW = Math.max(80, effW - 26 - 36);
       const frontEdges = p.edges;
       const boxEdges: CustomPartEdges = { front: '0.4', back: 'none', left: 'none', right: 'none' };
       const noEdges: CustomPartEdges = { front: 'none', back: 'none', left: 'none', right: 'none' };
@@ -310,32 +411,77 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
         1,
         p.grain,
         frontEdges,
-      );
-      pushRaw('Lateral cutie sertar', 'body', bodyMatId, boxD, boxH, 18, 2, 'none', boxEdges);
-      pushRaw(
-        'Spate / față cutie sertar',
-        'body',
-        bodyMatId,
-        boxInnerW,
-        boxH,
-        18,
-        2,
-        'none',
-        boxEdges,
-      );
-      pushRaw(
-        'Fund sertar (PFL/HDF)',
-        'back',
-        backMatId,
-        boxD - 10,
-        boxInnerW + 20,
-        4,
-        1,
-        'none',
-        noEdges,
+        extraMeta,
       );
 
-      addHw('slides', 'Set glisiere sertar tandem cu amortizare', 1, 'set', 7800);
+      if (p.drawerSystem === 'metalbox_16') {
+        // Sistem Metalbox (Blum Tandembox / Legrabox / Hettich): FĂRĂ laterale PAL, doar fund + spate 16 mm!
+        const nominalD = Math.max(270, Math.min(550, Math.floor((effD - 30) / 50) * 50));
+        const innerCabW = Math.max(120, effW - 36);
+        const mbBottomW = Math.max(80, innerCabW - 75);
+        const mbBackW = Math.max(80, innerCabW - 87);
+        const mbBackH = Math.max(68, Math.min(effH - 40, 170));
+        pushRaw(
+          `${p.name} — fund Metalbox (16 mm)`,
+          'body',
+          bodyMatId,
+          nominalD - 24,
+          mbBottomW,
+          16,
+          1,
+          'none',
+          noEdges,
+        );
+        pushRaw(
+          `${p.name} — spate Metalbox (16 mm)`,
+          'body',
+          bodyMatId,
+          mbBackW,
+          mbBackH,
+          16,
+          1,
+          'none',
+          boxEdges,
+        );
+        addHw(
+          'metalbox-kit',
+          `Kit sertar Metalbox (Tandembox/Legrabox) ${nominalD} mm + glisiere soft-close`,
+          1,
+          'set',
+          16500,
+        );
+      } else {
+        // Cutie clasică din PAL 18 mm + fund PFL 4 mm + glisiere Tandem
+        const boxH = Math.max(70, Math.min(effH - 35, 160));
+        const boxD = Math.max(150, effD - 45);
+        const boxInnerW = Math.max(80, effW - 26 - 36);
+
+        pushRaw('Lateral cutie sertar', 'body', bodyMatId, boxD, boxH, 18, 2, 'none', boxEdges);
+        pushRaw(
+          'Spate / față cutie sertar',
+          'body',
+          bodyMatId,
+          boxInnerW,
+          boxH,
+          18,
+          2,
+          'none',
+          boxEdges,
+        );
+        pushRaw(
+          'Fund sertar (PFL/HDF)',
+          'back',
+          backMatId,
+          boxD - 10,
+          boxInnerW + 20,
+          4,
+          1,
+          'none',
+          noEdges,
+        );
+        addHw('slides', 'Set glisiere sertar tandem cu amortizare', 1, 'set', 7800);
+      }
+
       if (p.handleStyle === 'push') addHw('push', 'Sistem push-to-open sertar', 1, 'buc', 2400);
       else if (p.handleStyle === 'gola') addHw('gola', 'Profil aluminiu Gola', 1, 'ml', 6500);
       else addHw('handles', 'Mâner sertar', 1, 'buc', 2800);
@@ -374,8 +520,14 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
       4500,
     );
   }
+  if (totalLedMm > 0) {
+    const ledMl = Math.max(1, Math.ceil(totalLedMm / 1000));
+    const psuW = Math.ceil(((totalLedMm / 1000) * (ws?.ledWattsPerM ?? 12) * 1.2) / 10) * 10;
+    addHw('led-strip', 'Bandă LED + profil aluminiu încastrat & dispersor', ledMl, 'ml', 4800);
+    addHw('led-psu', `Sursă alimentare LED 12V/24V (${psuW} W)`, 1, 'buc', 8500);
+  }
 
-  // Agregare panouri identice (material + grosime + dimensiuni + fibră + canturi + nume)
+  // Agregare panouri identice (material + grosime + dimensiuni + fibră + grup + canturi + nume)
   const grouped = new Map<
     string,
     {
@@ -387,6 +539,9 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
       thicknessMm: number;
       qty: number;
       grain: GrainDirection;
+      grainGroup?: string;
+      topSlopeMm?: number;
+      cutoutSummary?: string;
       edges: CustomPartEdges;
     }
   >();
@@ -400,6 +555,9 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
       r.widthMm,
       r.thicknessMm,
       r.grain,
+      r.grainGroup ?? '',
+      r.topSlopeMm ?? 0,
+      r.cutoutSummary ?? '',
       r.edges.front,
       r.edges.back,
       r.edges.left,
@@ -414,8 +572,16 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
   let pIdx = 0;
   for (const g of grouped.values()) {
     const spec = getFurnitureMaterialSpec(g.materialId);
-    const unitPriceM2Minor = getMaterialPricePerM2Minor(spec, g.thicknessMm);
-    const areaM2 = round2(((g.lengthMm * g.widthMm) / 1_000_000) * g.qty);
+    const unitPriceM2Minor =
+      priceOverrides[g.materialId] ?? getMaterialPricePerM2Minor(spec, g.thicknessMm);
+    const { cutLengthMm, cutWidthMm } = computeCutDims(
+      g.lengthMm,
+      g.widthMm,
+      g.edges,
+      deductEdgeBand,
+      preMillingMm,
+    );
+    const areaM2 = round2(((cutLengthMm * cutWidthMm) / 1_000_000) * g.qty);
     const eLens = computeEdgeLengths(g.lengthMm, g.widthMm, g.edges);
     const costMinor = Math.round(areaM2 * WASTE_FACTOR * unitPriceM2Minor);
     panels.push({
@@ -427,9 +593,14 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
       family: spec.family,
       lengthMm: g.lengthMm,
       widthMm: g.widthMm,
+      cutLengthMm,
+      cutWidthMm,
       thicknessMm: g.thicknessMm,
       qty: g.qty,
       grain: g.grain,
+      ...(g.grainGroup ? { grainGroup: g.grainGroup } : {}),
+      ...(g.topSlopeMm ? { topSlopeMm: g.topSlopeMm } : {}),
+      ...(g.cutoutSummary ? { cutoutSummary: g.cutoutSummary } : {}),
       edges: g.edges,
       edgeSummary: edgeBandCode(g.edges),
       edgeBandPerPieceMm: eLens.total,
@@ -450,21 +621,27 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
       a.part.localeCompare(b.part),
   );
 
-  // Optimizare 2D pe coli standard (Sheet Nesting)
+  // Optimizare 2D pe coli standard + Banca de Resturi + Continuitate fibră (Sheet Nesting)
   const nestingInput: NestingInputPanel[] = panels.map((p) => ({
     id: p.id,
     label: p.part,
     materialId: p.materialId,
     materialName: getFurnitureMaterialSpec(p.materialId).name,
     family: p.family,
-    lengthMm: p.lengthMm,
-    widthMm: p.widthMm,
+    lengthMm: p.cutLengthMm,
+    widthMm: p.cutWidthMm,
     thicknessMm: p.thicknessMm,
     qty: p.qty,
     grain: p.grain,
     edgeSummary: p.edgeSummary,
+    ...(p.grainGroup ? { grainGroup: p.grainGroup } : {}),
   }));
-  const nesting = computeSheetNesting(nestingInput);
+  const nesting = computeSheetNesting(nestingInput, {
+    kerfMm: ws?.sawKerfMm,
+    trimMm: ws?.sheetTrimMm,
+    cutDirection: ws?.cutDirection,
+    offcuts: assembly.offcuts,
+  });
   const nestingByKey = new Map(nesting.groups.map((g) => [g.key, g]));
 
   // Grupare costuri pe Material + Grosime
@@ -549,6 +726,12 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
   const totalMinor =
     boardsMinor + backMinor + glassMinor + edgeBandMinor + hardwareMinor + cuttingMinor;
 
+  const laborMinor = Math.round((ws?.laborHourRateMinor ?? 0) * (ws?.estimatedHours ?? 0));
+  const subtotalMinor = totalMinor + laborMinor;
+  const markupPct = ws?.markupPct ?? 30;
+  const markupMinor = Math.round((subtotalMinor * markupPct) / 100);
+  const clientTotalMinor = subtotalMinor + markupMinor;
+
   return {
     panels,
     hardware,
@@ -570,6 +753,14 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
       hardwareMinor,
       cuttingMinor,
       totalMinor,
+    },
+    clientQuote: {
+      internalCostMinor: totalMinor,
+      laborMinor,
+      subtotalMinor,
+      markupPct,
+      markupMinor,
+      clientTotalMinor,
     },
   };
 }

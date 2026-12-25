@@ -2,19 +2,24 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  DOOR_OVERLAYS,
+  DRAWER_SYSTEMS,
   EDGE_BAND_THICKNESSES,
   FURNITURE_FAMILY_LABELS,
   FURNITURE_MATERIAL_SPECS,
   OBJECT_FINISH_SLOTS,
+  PART_CUTOUT_KINDS,
   PART_KIND_LABELS,
   ROLE_LABELS,
   addAssemblyPart,
   addObject,
+  analyzeWorkshopDfm,
   applyFinish,
   autoFitPart,
   autoTrimCollisions,
   clearFinish,
   computeAssemblyCutList,
+  computeAssemblyDrillingMap,
   createEmptyAssembly,
   createPartPreset,
   cutListToCsv,
@@ -40,14 +45,18 @@ import {
   type CellSplitAction,
   type CustomAssembly,
   type CustomAssemblyPart,
+  type CustomPartCutout,
   type CustomPartEdges,
   type CustomPartKind,
   type CustomPartRole,
+  type DoorOverlay,
+  type DrawerSystem,
   type EdgeBandThickness,
   type GrainDirection,
   type ObjectFinishSlot,
   type ObjectParams,
   type ObjectSize,
+  type PartCutoutKind,
   type PlacedObject,
 } from '@/domain';
 import { BUILTIN_ITEMS, isCustomFurnitureCategory, type SlotLooks } from '@/catalog';
@@ -82,6 +91,7 @@ import {
   IconTrash,
   IconUndo,
 } from '@/ui/icons';
+import { AtelierProPanel } from './AtelierProPanel';
 import { buildCutLabelsHtml } from './cutLabels';
 import { LiveMmInput } from './LiveMmInput';
 import { MaterialPicker } from './MaterialPicker';
@@ -113,7 +123,7 @@ export interface CustomPreviewProps {
   onMovePart?: (partId: string, delta: { dx: number; dy: number; dz: number }) => void;
 }
 
-type ConfigTab = 'structure' | 'materials' | 'cutlist';
+type ConfigTab = 'structure' | 'materials' | 'cutlist' | 'atelier';
 type MaterialSlotKey = 'body' | 'front' | 'top' | 'back' | 'hardware';
 
 const ALL_CUSTOM_ITEMS = BUILTIN_ITEMS.filter((i) => isCustomFurnitureCategory(i.category));
@@ -153,6 +163,7 @@ const PALETTE_GROUPS: ReadonlyArray<{
       { kind: 'rod', short: 'Bară haine' },
       { kind: 'leg', short: 'Picioare / Cadru' },
       { kind: 'handle', short: 'Mâner / Gola' },
+      { kind: 'filler', short: 'Blindă / Filler', role: 'front' },
     ],
   },
 ];
@@ -415,6 +426,8 @@ export function CustomFurnitureStudio({
   );
   const interiorCells = useMemo(() => detectInteriorCells(assembly), [assembly]);
   const cutList = useMemo(() => computeAssemblyCutList(assembly), [assembly]);
+  const dfm = useMemo(() => analyzeWorkshopDfm(assembly), [assembly]);
+  const drillingMap = useMemo(() => computeAssemblyDrillingMap(assembly), [assembly]);
 
   const slotLooks = useMemo<SlotLooks>(() => {
     const mapSlot = (fid: string) => {
@@ -653,9 +666,12 @@ export function CustomFurnitureStudio({
         material: p.material,
         lengthMm: p.lengthMm,
         widthMm: p.widthMm,
+        cutLengthMm: p.cutLengthMm,
+        cutWidthMm: p.cutWidthMm,
         thicknessMm: p.thicknessMm,
         qty: p.qty,
         grain: p.grain,
+        grainGroup: p.grainGroup,
         edges: p.edges,
       })),
     );
@@ -1170,13 +1186,14 @@ export function CustomFurnitureStudio({
           <div
             role="group"
             aria-label="Secțiuni configurator"
-            className="grid grid-cols-3 gap-1 rounded-lg bg-stone-100 p-0.5"
+            className="grid grid-cols-4 gap-1 rounded-lg bg-stone-100 p-0.5"
           >
             {(
               [
                 ['structure', 'Structură'],
                 ['materials', 'Materiale'],
-                ['cutlist', 'Debitare & €'],
+                ['cutlist', 'Debitare'],
+                ['atelier', 'Atelier Pro'],
               ] as const
             ).map(([tab, label]) => (
               <button
@@ -1185,13 +1202,22 @@ export function CustomFurnitureStudio({
                 aria-pressed={configTab === tab}
                 onClick={() => setConfigTab(tab)}
                 data-testid={`custom-tab-${tab}`}
-                className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-teal-700 ${
+                className={`relative rounded-md px-1.5 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-teal-700 ${
                   configTab === tab
                     ? 'bg-surface text-stone-950 shadow-2xs'
                     : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
                 {label}
+                {tab === 'atelier' && dfm.errorCount + dfm.warningCount > 0 ? (
+                  <span
+                    className={`ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold text-white ${
+                      dfm.errorCount > 0 ? 'bg-red-600' : 'bg-amber-600'
+                    }`}
+                  >
+                    {dfm.errorCount + dfm.warningCount}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -1555,6 +1581,180 @@ export function CustomFurnitureStudio({
                           }}
                         />
                       ))}
+                    </div>
+                  </div>
+
+                  {/* Detalii Atelier Pro per placă: Aplicare ușă, Balama, Sistem sertar, Fibră continuă, Oblic, Decupaje */}
+                  <div className="space-y-2 border-t border-teal-200/70 pt-2">
+                    <p className="text-[10px] font-semibold tracking-wide text-teal-900 uppercase">
+                      Detalii Atelier Pro
+                    </p>
+                    {selectedPart.kind.startsWith('door_') && selectedPart.kind !== 'door_sliding' ? (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <SelectField<DoorOverlay>
+                          label="Aplicare ușă"
+                          value={selectedPart.doorOverlay ?? 'full'}
+                          options={DOOR_OVERLAYS.map((ov) => ({
+                            value: ov,
+                            label:
+                              ov === 'full'
+                                ? 'Aplicată'
+                                : ov === 'half'
+                                  ? 'Semi-aplicată'
+                                  : 'Îngropată',
+                          }))}
+                          disabled={!editable}
+                          testId="part-door-overlay"
+                          onChange={(val) => {
+                            handleUpdatePart(selectedPart.id, { doorOverlay: val });
+                            return null;
+                          }}
+                        />
+                        <SelectField
+                          label="Unghi balama"
+                          value={String(selectedPart.hingeAngleDeg ?? 110)}
+                          options={[
+                            { value: '110', label: '110° (standard)' },
+                            { value: '155', label: '155° (sertar int.)' },
+                            { value: '165', label: '165° (zero-protrusion)' },
+                          ]}
+                          disabled={!editable}
+                          testId="part-hinge-angle"
+                          onChange={(val) => {
+                            handleUpdatePart(selectedPart.id, {
+                              hingeAngleDeg: Number(val) as 110 | 155 | 165,
+                            });
+                            return null;
+                          }}
+                        />
+                      </div>
+                    ) : null}
+
+                    {selectedPart.kind === 'drawer' ? (
+                      <SelectField<DrawerSystem>
+                        label="Sistem cutie sertar"
+                        value={selectedPart.drawerSystem ?? 'pal_box'}
+                        options={DRAWER_SYSTEMS.map((ds) => ({
+                          value: ds,
+                          label:
+                            ds === 'metalbox_16'
+                              ? 'Metalbox (Tandembox/Legrabox — 16 mm)'
+                              : 'Cutie clasică PAL 18 mm + PFL',
+                        }))}
+                        disabled={!editable}
+                        testId="part-drawer-system"
+                        onChange={(val) => {
+                          handleUpdatePart(selectedPart.id, { drawerSystem: val });
+                          return null;
+                        }}
+                      />
+                    ) : null}
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <label className="space-y-0.5">
+                        <span className="text-[10px] text-stone-600">Grup fibră continuă</span>
+                        <input
+                          type="text"
+                          placeholder="ex. G1"
+                          value={selectedPart.grainGroup ?? ''}
+                          disabled={!editable}
+                          data-testid="part-grain-group"
+                          onChange={(e) =>
+                            handleUpdatePart(selectedPart.id, {
+                              grainGroup: e.target.value.trim() || undefined,
+                            })
+                          }
+                          className="w-full rounded-lg border border-stone-200 bg-surface px-2 py-1 text-xs"
+                        />
+                      </label>
+                      <label className="space-y-0.5">
+                        <span className="text-[10px] text-stone-600">Tăiere oblică (ΔH mm)</span>
+                        <input
+                          type="number"
+                          value={selectedPart.topSlopeMm ?? 0}
+                          disabled={!editable}
+                          data-testid="part-top-slope"
+                          onChange={(e) =>
+                            handleUpdatePart(selectedPart.id, {
+                              topSlopeMm: Math.round(Number(e.target.value) || 0) || undefined,
+                            })
+                          }
+                          className="w-full rounded-lg border border-stone-200 bg-surface px-2 py-1 text-xs tabular-nums"
+                        />
+                      </label>
+                    </div>
+
+                    {/* Decupaje tehnologice rapide */}
+                    <div className="space-y-1">
+                      <span className="block text-[10px] text-stone-600">
+                        Decupaje CNC / Canal LED / Plintă:
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {(
+                          [
+                            ['led_channel', '+ Canal LED', 800, 17, 8],
+                            ['hob', '+ Plită', 560, 490, undefined],
+                            ['sink', '+ Chiuvetă', 780, 480, undefined],
+                            ['siphon_u', '+ Sifon U', 160, 220, undefined],
+                            ['socket', '+ Priză', 80, 80, undefined],
+                            ['plinth_notch', '+ Plintă', 25, 100, undefined],
+                          ] as ReadonlyArray<
+                            [PartCutoutKind, string, number, number, number | undefined]
+                          >
+                        ).map(([cKind, cLbl, cw, ch, cd]) => (
+                          <button
+                            key={cKind}
+                            type="button"
+                            disabled={!editable || !PART_CUTOUT_KINDS.includes(cKind)}
+                            onClick={() => {
+                              const nextCut: CustomPartCutout = {
+                                id: genId(),
+                                kind: cKind,
+                                xMm: 60,
+                                yMm: 60,
+                                widthMm: Math.min(cw, Math.max(40, selectedPart.widthMm - 40)),
+                                heightMm: Math.min(ch, Math.max(17, selectedPart.heightMm - 40)),
+                                ...(cd ? { depthMm: cd } : {}),
+                              };
+                              handleUpdatePart(selectedPart.id, {
+                                cutouts: [...(selectedPart.cutouts ?? []), nextCut],
+                              });
+                            }}
+                            className="rounded border border-stone-200 bg-surface px-1.5 py-0.5 text-[9.5px] font-medium text-stone-700 hover:bg-teal-50"
+                          >
+                            {cLbl}
+                          </button>
+                        ))}
+                      </div>
+                      {(selectedPart.cutouts ?? []).length > 0 ? (
+                        <ul className="space-y-0.5">
+                          {(selectedPart.cutouts ?? []).map((c) => (
+                            <li
+                              key={c.id}
+                              className="flex items-center justify-between rounded bg-surface px-1.5 py-0.5 text-[10px]"
+                            >
+                              <span>
+                                {c.kind} ({c.widthMm}×{c.heightMm}
+                                {c.depthMm ? `×${c.depthMm}` : ''} mm)
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdatePart(selectedPart.id, {
+                                    cutouts: (selectedPart.cutouts ?? []).filter(
+                                      (x) => x.id !== c.id,
+                                    ),
+                                  })
+                                }
+                                className="text-red-600"
+                                aria-label="Șterge decupaj"
+                              >
+                                ×
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -2144,6 +2344,59 @@ export function CustomFurnitureStudio({
                 </Button>
               </div>
             </div>
+          ) : null}
+
+          {configTab === 'atelier' ? (
+            <AtelierProPanel
+              pieceName={meta.name}
+              assembly={assembly}
+              cutList={cutList}
+              dfm={dfm}
+              drillingMap={drillingMap}
+              currency={currency}
+              genId={genId}
+              onUpdateWorkshop={(patch) =>
+                mutateAssembly((cur) => ({
+                  ...cur,
+                  workshop: { ...cur.workshop, ...patch },
+                }))
+              }
+              onUpdateOffcuts={(offcuts) =>
+                mutateAssembly((cur) => ({
+                  ...cur,
+                  offcuts,
+                }))
+              }
+              onUpdateSiteMeasure={(siteMeasure) =>
+                mutateAssembly((cur) => ({
+                  ...cur,
+                  siteMeasure,
+                }))
+              }
+              onApplySiteSize={(widthMm, heightMm) => {
+                mutateAssembly((cur) => resizeAssemblySmart(cur, { widthMm, heightMm }));
+                setFeedback({
+                  tone: 'success',
+                  text: `Cota utilă din releveu (${widthMm} × ${heightMm} mm) a fost aplicată pe corp.`,
+                });
+              }}
+              onLoadSpecialTemplate={(templateId) => {
+                const nextAsm = templateToAssembly(templateId);
+                setMeta((prev) => ({
+                  ...prev,
+                  name:
+                    templateId === 'custom-appliance-tower'
+                      ? 'Coloană cuptor încorporabil'
+                      : 'Dulap sub scară (oblic)',
+                }));
+                mutateAssembly(() => nextAsm);
+                setSelectedPartId(null);
+                setFeedback({
+                  tone: 'success',
+                  text: `Șablonul special a fost încărcat (${nextAsm.parts.length} piese).`,
+                });
+              }}
+            />
           ) : null}
         </div>
 

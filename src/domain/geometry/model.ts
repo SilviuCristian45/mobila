@@ -1,7 +1,13 @@
 // Analiza geometrică a unui document: îmbinări, amprente, interioare de camere și validare controlată.
 // Datele care depășesc limitele MVP sunt RESPINSE cu coduri explicite, nu calculate „cumva”.
 import type { ProjectDocument, Room, WallSide } from '../schema';
-import { isSimplePolygon, polygonArea, signedArea, segmentsCrossProperly } from './polygon';
+import {
+  isSimplePolygon,
+  pointInPolygon,
+  polygonArea,
+  signedArea,
+  segmentsCrossProperly,
+} from './polygon';
 import {
   add,
   dot,
@@ -380,4 +386,49 @@ export function analyzeGeometry(doc: ProjectDocument): GeometryModel {
     }
   }
   return { joins, footprints, rooms, issues };
+}
+
+/**
+ * Clasifică pereții interiori ai unui proiect (pereți de compartimentare între 2 camere sau
+ * pereți interiori aflați în interiorul poligonului unei camere). Restul sunt pereți exteriori.
+ */
+export function classifyInteriorWalls(
+  doc: ProjectDocument,
+  geometry: GeometryModel,
+): Set<string> {
+  const wallSides = new Map<string, Set<WallSide>>();
+  for (const r of geometry.rooms.values()) {
+    for (const e of r.edges) {
+      let set = wallSides.get(e.wallId);
+      if (!set) {
+        set = new Set<WallSide>();
+        wallSides.set(e.wallId, set);
+      }
+      set.add(e.side);
+    }
+  }
+
+  const interior = new Set<string>();
+  for (const [wallId, sides] of wallSides) {
+    if (sides.size >= 2) interior.add(wallId);
+  }
+
+  // Pereți despărțitori liberi al căror punct de mijloc se află în interiorul unei camere de pe același nivel
+  for (const w of Object.values(doc.walls)) {
+    if (interior.has(w.id)) continue;
+    if (wallSides.has(w.id)) continue;
+    const a = doc.nodes[w.startNodeId];
+    const b = doc.nodes[w.endNodeId];
+    if (!a || !b) continue;
+    const midPt: Pt = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    for (const r of geometry.rooms.values()) {
+      if (doc.rooms[r.roomId]?.levelId !== w.levelId) continue;
+      if (pointInPolygon(midPt, r.polygon)) {
+        interior.add(w.id);
+        break;
+      }
+    }
+  }
+
+  return interior;
 }

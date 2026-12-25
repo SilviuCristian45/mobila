@@ -81,6 +81,7 @@ export const PART_KIND_LABELS: Readonly<Record<CustomPartKind, string>> = {
   rod: 'Bară haine',
   leg: 'Picioare reglabile / Cadru metalic',
   handle: 'Mâner / Profil Gola',
+  filler: 'Fâșie compensare (Blindă / Filler)',
 };
 
 export const ROLE_LABELS: Readonly<Record<CustomPartRole, string>> = {
@@ -160,6 +161,9 @@ export function defaultEdgesForKind(kind: CustomPartKind, role: CustomPartRole):
   if (kind === 'vertical') {
     return { front: '2', back: 'none', left: '0.4', right: '0.4' };
   }
+  if (kind === 'filler') {
+    return { front: '2', back: 'none', left: '2', right: '2' };
+  }
   // horizontal (poliță / capac / fund)
   return { front: '2', back: 'none', left: 'none', right: 'none' };
 }
@@ -214,7 +218,8 @@ export function partThicknessAxis(p: CustomAssemblyPart): 'x' | 'y' | 'z' | null
     p.kind === 'door_right' ||
     p.kind === 'door_double' ||
     p.kind === 'door_sliding' ||
-    p.kind === 'door_glass'
+    p.kind === 'door_glass' ||
+    p.kind === 'filler'
   ) {
     return p.rotationDeg === 90 ? 'x' : 'z';
   }
@@ -290,6 +295,11 @@ export function templateToAssembly(
         | 'handleStyle'
         | 'glassMaterialId'
         | 'frontGapMm'
+        | 'doorOverlay'
+        | 'hingeAngleDeg'
+        | 'drawerSystem'
+        | 'grainGroup'
+        | 'topSlopeMm'
       >
     > = {},
   ) => {
@@ -330,6 +340,11 @@ export function templateToAssembly(
       ...(extra.handleStyle ? { handleStyle: extra.handleStyle } : {}),
       ...(extra.glassMaterialId ? { glassMaterialId: extra.glassMaterialId } : {}),
       ...(extra.frontGapMm !== undefined ? { frontGapMm: extra.frontGapMm } : {}),
+      ...(extra.doorOverlay ? { doorOverlay: extra.doorOverlay } : {}),
+      ...(extra.hingeAngleDeg ? { hingeAngleDeg: extra.hingeAngleDeg } : {}),
+      ...(extra.drawerSystem ? { drawerSystem: extra.drawerSystem } : {}),
+      ...(extra.grainGroup ? { grainGroup: extra.grainGroup } : {}),
+      ...(extra.topSlopeMm !== undefined ? { topSlopeMm: extra.topSlopeMm } : {}),
     });
   };
 
@@ -1404,6 +1419,124 @@ export function templateToAssembly(
     };
   }
 
+  if (templateId === 'custom-appliance-tower') {
+    const W = clampInt(size?.widthMm ?? 600, MIN_BOARD_MM, MAX_BOARD_MM);
+    const D = clampInt(size?.depthMm ?? 600, MIN_BOARD_MM, MAX_BOARD_MM);
+    const H = clampInt(size?.heightMm ?? 2200, MIN_BOARD_MM, MAX_BOARD_MM);
+    const baseH = 100;
+    const carcassD = Math.max(200, D - 18);
+    const innerW = Math.max(100, W - 2 * t);
+    const gap = defs.frontGapMm;
+
+    push('soc', 'Soclu cu grilă ventilație', 'horizontal', 'body', 0, 0, carcassD - 48, W, baseH, 18, 18, {
+      edges: edgePreset('front_only'),
+    });
+    push('lat', 'Lateral stânga coloană', 'vertical', 'body', 0, baseH, 0, t, H - baseH, carcassD, t);
+    push('lat', 'Lateral dreapta coloană', 'vertical', 'body', W - t, baseH, 0, t, H - baseH, carcassD, t);
+    // Fund + poliță cuptor (H=720 mm) + poliță deasupra cuptor (H=1320 mm) + capac cu retragere 50 mm spate pt aerisire
+    push('fnd', 'Fund carcasă', 'horizontal', 'body', t, baseH, 0, innerW, t, carcassD - 50, t);
+    push('pol', 'Poliță suport cuptor', 'horizontal', 'body', t, baseH + 620, 50, innerW, t, carcassD - 50, t);
+    push('pol', 'Poliță deasupra cuptor', 'horizontal', 'body', t, baseH + 1220, 50, innerW, t, carcassD - 50, t);
+    push('cap', 'Capac superior', 'horizontal', 'body', t, H - t, 50, innerW, t, carcassD - 50, t);
+    // Sertare inferioare Metalbox sub cuptor + ușă superioară
+    push('drw', 'Sertar oale inferior', 'drawer', 'front', gap, baseH + gap, 50, W - 2 * gap, 300, D - 50, 18, {
+      drawerSystem: 'metalbox_16',
+      grainGroup: 'G1',
+      handleStyle: 'gola',
+      frontGapMm: gap,
+    });
+    push('drw', 'Sertar tăvi cuptor', 'drawer', 'front', gap, baseH + 300 + 2 * gap, 50, W - 2 * gap, 300, D - 50, 18, {
+      drawerSystem: 'metalbox_16',
+      grainGroup: 'G1',
+      handleStyle: 'gola',
+      frontGapMm: gap,
+    });
+    const topDoorH = Math.max(200, H - (baseH + 1220 + t) - 2 * gap);
+    push('usa', 'Ușă superioară depozitare', 'door_left', 'front', gap, baseH + 1220 + t + gap, carcassD, W - 2 * gap, topDoorH, 18, 18, {
+      doorOverlay: 'full',
+      hingeAngleDeg: 110,
+      handleStyle: 'push',
+      frontGapMm: gap,
+    });
+
+    return {
+      version: 1,
+      templateId: 'custom-appliance-tower',
+      size: { widthMm: W, depthMm: D, heightMm: H },
+      defaults: defs,
+      parts,
+    };
+  }
+
+  if (templateId === 'custom-understairs') {
+    const W = clampInt(size?.widthMm ?? 2200, MIN_BOARD_MM, MAX_BOARD_MM);
+    const D = clampInt(size?.depthMm ?? 600, MIN_BOARD_MM, MAX_BOARD_MM);
+    const H = clampInt(size?.heightMm ?? 2100, MIN_BOARD_MM, MAX_BOARD_MM);
+    const baseH = 80;
+    const carcassD = Math.max(200, D - 18);
+    const cols = 3;
+    const innerW = W - 2 * t;
+    const colW = Math.floor((innerW - (cols - 1) * t) / cols);
+    const gap = defs.frontGapMm;
+
+    push('fnd', 'Fund dulap sub scară', 'horizontal', 'body', t, baseH, 0, innerW, t, carcassD, t);
+    // Laterale în trepte de înălțime + tăiere oblică pe uși
+    for (let c = 0; c <= cols; c++) {
+      const frac = 0.42 + (0.58 * c) / cols;
+      const colH = Math.max(500, Math.round((H - baseH) * frac));
+      const x = c === 0 ? 0 : c === cols ? W - t : t + c * colW + (c - 1) * t;
+      push(
+        'lat',
+        c === 0 ? 'Lateral jos (sub scară)' : c === cols ? 'Lateral înalt' : `Despărțitor ${c}`,
+        'vertical',
+        'body',
+        x,
+        baseH,
+        0,
+        t,
+        colH,
+        carcassD,
+        t,
+      );
+    }
+    for (let c = 0; c < cols; c++) {
+      const f0 = 0.42 + (0.58 * c) / cols;
+      const f1 = 0.42 + (0.58 * (c + 1)) / cols;
+      const hLeft = Math.max(450, Math.round((H - baseH) * f0));
+      const hRight = Math.max(450, Math.round((H - baseH) * f1));
+      const dx = gap + c * (colW + t);
+      push(
+        'usa',
+        `Ușă oblică ${c + 1}`,
+        'door_left',
+        'front',
+        dx,
+        baseH + gap,
+        carcassD,
+        colW + t - 2 * gap,
+        hLeft - 2 * gap,
+        18,
+        18,
+        {
+          doorOverlay: 'full',
+          hingeAngleDeg: 110,
+          handleStyle: 'push',
+          grainGroup: 'G1',
+          topSlopeMm: hRight - hLeft,
+          frontGapMm: gap,
+        },
+      );
+    }
+
+    return {
+      version: 1,
+      templateId: 'custom-understairs',
+      size: { widthMm: W, depthMm: D, heightMm: H },
+      defaults: defs,
+      parts,
+    };
+  }
+
   // custom-island (Etajeră / Insulă multifuncțională)
   const W = clampInt(size?.widthMm ?? 1600, MIN_BOARD_MM, MAX_BOARD_MM);
   const D = clampInt(size?.depthMm ?? 850, MIN_BOARD_MM, MAX_BOARD_MM);
@@ -2091,6 +2224,18 @@ export function createPartPreset(
       Math.max(80, W - 50),
       120,
       Math.max(80, D - 50),
+    );
+  }
+
+  if (kind === 'filler') {
+    return mk(
+      'Blindă compensare',
+      0,
+      0,
+      Math.max(0, D - thick),
+      50,
+      H,
+      thick,
     );
   }
 

@@ -58,6 +58,11 @@ import {
 } from '@/ui/icons';
 import { DiyAuditControl } from './DiyAuditControl';
 import { ElementList } from './ElementList';
+import {
+  WALL_HATCH_LABELS,
+  type WallHatchPattern,
+  type WallRenderOptions,
+} from './exportSheet';
 import { ExportSheetControl } from './ExportSheetControl';
 import { MepLayersControl } from './MepLayersControl';
 import { PlanCanvas, type PlanUnderlay } from './PlanCanvas';
@@ -198,6 +203,11 @@ export function PlanEditor({
     [],
   );
   const [toolRaw, setToolRaw] = useState<Tool>('select');
+  const [wallRender, setWallRender] = useState<WallRenderOptions>({
+    hatchPattern: 'none',
+    hollowInteriorWalls: false,
+  });
+  const [constructionMenuOpen, setConstructionMenuOpen] = useState(false);
   const [ortho, setOrtho] = useState(true);
   const [smartGuides, setSmartGuides] = useState<SmartGuide[]>([]);
   const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
@@ -1041,6 +1051,7 @@ export function PlanEditor({
               measureLine={measure ? { a: measure.a, b: measure.b } : null}
               smartGuides={smartGuides}
               marquee={marquee}
+              wallRender={wallRender}
               onEditDimension={(target) => {
                 if (!editable) return;
                 const u = doc.settings.displayUnit;
@@ -1189,7 +1200,109 @@ export function PlanEditor({
                 }}
               />
               <UnderlayControl underlay={underlay} onChange={setUnderlay} />
-              <ExportSheetControl doc={draftDoc} geometry={geometry} levelId={activeLevelId} />
+              <div className="pointer-events-auto relative">
+                <button
+                  type="button"
+                  aria-expanded={constructionMenuOpen}
+                  aria-label="Stil plan de construcție (hașurare și pereți interiori goi)"
+                  title="Stil plan de construcție: hașurare pereți & pereți interiori goi"
+                  onClick={() => setConstructionMenuOpen((v) => !v)}
+                  data-testid="construction-style-toggle"
+                  className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium shadow-sm backdrop-blur-md transition-colors ${
+                    wallRender.hatchPattern !== 'none' || wallRender.hollowInteriorWalls
+                      ? 'border-teal-300 bg-teal-50/95 text-teal-900'
+                      : 'border-stone-200/90 bg-surface/92 text-stone-700 hover:bg-surface'
+                  }`}
+                >
+                  <IconWall size={12} />
+                  <span className="hidden 2xl:inline">Construcție</span>
+                </button>
+                {constructionMenuOpen ? (
+                  <div
+                    className="absolute right-0 mt-1.5 w-60 space-y-2 rounded-2xl border border-stone-200 bg-surface/98 p-3 text-xs shadow-xl backdrop-blur-md"
+                    data-testid="construction-style-popover"
+                  >
+                    <p className="text-[11px] font-semibold tracking-wide text-stone-500 uppercase">
+                      Plan de construcție
+                    </p>
+                    <div className="space-y-1">
+                      <span className="block text-[11px] font-medium text-stone-700">
+                        Hașurare pereți
+                      </span>
+                      <div className="grid grid-cols-2 gap-1">
+                        {(['none', 'diagonal', 'cross', 'masonry'] as const).map((p: WallHatchPattern) => (
+                          <button
+                            key={p}
+                            type="button"
+                            aria-pressed={wallRender.hatchPattern === p}
+                            onClick={() =>
+                              setWallRender((prev) => ({ ...prev, hatchPattern: p }))
+                            }
+                            data-testid={`plan-hatch-${p}`}
+                            className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                              wallRender.hatchPattern === p
+                                ? 'border-teal-600 bg-teal-50 text-teal-900'
+                                : 'border-stone-200 bg-surface-subtle text-stone-600 hover:bg-stone-100'
+                            }`}
+                          >
+                            {p === 'none'
+                              ? 'Plin'
+                              : p === 'diagonal'
+                                ? 'Diagonală 45°'
+                                : p === 'cross'
+                                  ? 'Beton (×)'
+                                  : 'Zidărie'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[11px] text-stone-700">
+                      <input
+                        type="checkbox"
+                        checked={wallRender.hollowInteriorWalls}
+                        onChange={(e) =>
+                          setWallRender((prev) => ({
+                            ...prev,
+                            hollowInteriorWalls: e.target.checked,
+                          }))
+                        }
+                        data-testid="plan-hollow-interior-toggle"
+                        className="rounded border-stone-300 text-teal-700 focus:ring-teal-600"
+                      />
+                      <span>Pereți interiori goi</span>
+                    </label>
+                    <div className="flex justify-between gap-1 border-t border-stone-200/80 pt-2">
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() =>
+                          setWallRender({ hatchPattern: 'diagonal', hollowInteriorWalls: true })
+                        }
+                        data-testid="plan-preset-construction"
+                      >
+                        Preset Construcție
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => setConstructionMenuOpen(false)}
+                      >
+                        OK
+                      </Button>
+                    </div>
+                    <p className="text-[10px] text-stone-500">
+                      Activ: {WALL_HATCH_LABELS[wallRender.hatchPattern]}
+                      {wallRender.hollowInteriorWalls ? ' · Interiori goi' : ''}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+              <ExportSheetControl
+                doc={draftDoc}
+                geometry={geometry}
+                levelId={activeLevelId}
+                wallRender={wallRender}
+              />
               <MepLayersControl
                 hiddenLayers={hiddenLayers}
                 onToggleLayer={toggleLayer}

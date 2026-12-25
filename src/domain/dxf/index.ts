@@ -1,13 +1,20 @@
 // Export CAD DXF 2D (ASCII R12 standard, unități = mm, Y inversat spre Nord) pe straturi separate:
 // PERETI, CAMERE, GOLURI, MOBILIER, INSTALATII, COTE.
 // 100% pur în `domain/` (fără biblioteci externe, fără React/DOM/Node).
-import { analyzeGeometry, wallFrame, type GeometryModel, type Pt } from '../geometry';
+import {
+  analyzeGeometry,
+  classifyInteriorWalls,
+  wallFrame,
+  type GeometryModel,
+  type Pt,
+} from '../geometry';
 import { analyzeMepNetworks, classifyObjectLayer } from '../mep';
 import { footprintOfObject } from '../placement';
 import type { ProjectDocument } from '../schema';
 
 const DXF_LAYERS = [
-  { name: 'PERETI', color: 7 }, // Alb/Negru
+  { name: 'PERETI', color: 7 }, // Pereți exteriori (Alb/Negru)
+  { name: 'PERETI_INTERIORI', color: 9 }, // Pereți interiori goi (Gri deschis)
   { name: 'CAMERE', color: 8 }, // Gri
   { name: 'GOLURI', color: 4 }, // Cyan
   { name: 'MOBILIER', color: 3 }, // Verde
@@ -99,12 +106,13 @@ export function buildPlanDxf(
   // ENTITIES
   out.push('0', 'SECTION', '2', 'ENTITIES');
 
-  // 1) Pereți
+  // 1) Pereți (separați pe straturi PERETI exteriori și PERETI_INTERIORI)
+  const interiorWallIds = classifyInteriorWalls(doc, geometry);
   for (const w of Object.values(doc.walls)) {
     if (w.levelId !== targetLevel) continue;
     const fp = geometry.footprints.get(w.id);
     if (!fp) continue;
-    pushClosedPoly(out, 'PERETI', fp.polygon);
+    pushClosedPoly(out, interiorWallIds.has(w.id) ? 'PERETI_INTERIORI' : 'PERETI', fp.polygon);
   }
 
   // 2) Goluri (uși / ferestre)

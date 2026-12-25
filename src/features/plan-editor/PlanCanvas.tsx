@@ -2,6 +2,7 @@
 
 import type { PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import {
+  classifyInteriorWalls,
   getFurnitureMaterialSpec,
   partBounds,
   rectInteriorSize,
@@ -14,6 +15,7 @@ import {
   type Pt,
   type ProjectDocument,
 } from '@/domain';
+import type { WallRenderOptions } from './exportSheet';
 import { formatAreaM2, formatLength } from '@/lib/format';
 import type {
   Drag,
@@ -89,6 +91,7 @@ interface Props {
   measureLine?: { a: Pt; b: Pt } | null;
   smartGuides?: readonly SmartGuide[];
   marquee?: MarqueeRect | null;
+  wallRender?: WallRenderOptions;
   onEditDimension?: (target: {
     wallId: string;
     roomId?: string;
@@ -386,10 +389,15 @@ export function PlanCanvas({
   measureLine = null,
   smartGuides = [],
   marquee = null,
+  wallRender,
   onEditDimension,
   handlers,
 }: Props) {
   const { zoom } = view;
+  const interiorWallIds = classifyInteriorWalls(doc, geometry);
+  const hatchPattern = wallRender?.hatchPattern ?? 'none';
+  const hollowInteriorWalls = wallRender?.hollowInteriorWalls ?? false;
+  const hatchStep = Math.max(24, Math.round(9 / Math.max(0.02, zoom)));
   const unit = doc.settings.displayUnit;
   const valid = geometry.issues.length === 0;
   /** Amprentele pereților există (chiar dacă un gol sau o cameră are probleme): se poate desena planul complet. */
@@ -507,6 +515,66 @@ export function PlanCanvas({
             vectorEffect="non-scaling-stroke"
           />
         </pattern>
+        <pattern
+          id="wall-hatch-diagonal"
+          width={hatchStep}
+          height={hatchStep}
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(45)"
+        >
+          <rect width={hatchStep} height={hatchStep} fill="#f5f5f4" />
+          <line
+            x1={0}
+            y1={0}
+            x2={0}
+            y2={hatchStep}
+            stroke="#44403c"
+            strokeWidth={1.2}
+            vectorEffect="non-scaling-stroke"
+          />
+        </pattern>
+        <pattern
+          id="wall-hatch-cross"
+          width={hatchStep}
+          height={hatchStep}
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(45)"
+        >
+          <rect width={hatchStep} height={hatchStep} fill="#f5f5f4" />
+          <line
+            x1={0}
+            y1={0}
+            x2={0}
+            y2={hatchStep}
+            stroke="#44403c"
+            strokeWidth={1.1}
+            vectorEffect="non-scaling-stroke"
+          />
+          <line
+            x1={0}
+            y1={0}
+            x2={hatchStep}
+            y2={0}
+            stroke="#57534e"
+            strokeWidth={1}
+            vectorEffect="non-scaling-stroke"
+          />
+        </pattern>
+        <pattern
+          id="wall-hatch-masonry"
+          width={hatchStep * 1.8}
+          height={hatchStep}
+          patternUnits="userSpaceOnUse"
+        >
+          <rect width={hatchStep * 1.8} height={hatchStep} fill="#f5f5f4" />
+          <path
+            d={`M 0 0 L ${hatchStep * 1.8} 0 M 0 ${hatchStep / 2} L ${hatchStep * 1.8} ${hatchStep / 2} M ${hatchStep * 0.9} 0 L ${hatchStep * 0.9} ${hatchStep / 2} M 0 ${hatchStep / 2} L 0 ${hatchStep}`}
+            fill="none"
+            stroke="#44403c"
+            strokeWidth={1}
+            vectorEffect="non-scaling-stroke"
+          />
+        </pattern>
       </defs>
       <g transform={`translate(${view.panX} ${view.panY}) scale(${zoom})`}>
         {showGrid ? (
@@ -613,20 +681,35 @@ export function PlanCanvas({
               const fp = geometry.footprints.get(w.id);
               if (!fp) return null;
               const sel = isSel('wall', w.id);
+              const isInterior = interiorWallIds.has(w.id);
+              const isHollow = isInterior && hollowInteriorWalls;
+              const customFill = sel
+                ? undefined
+                : isHollow
+                  ? '#ffffff'
+                  : hatchPattern !== 'none'
+                    ? `url(#wall-hatch-${hatchPattern})`
+                    : undefined;
               return (
                 <polygon
                   key={w.id}
                   points={pts(fp.polygon)}
                   data-testid={`wall-${w.id}`}
                   data-selected={sel}
+                  data-wall-kind={isInterior ? 'interior' : 'exterior'}
+                  data-wall-hollow={isHollow ? 'true' : 'false'}
                   className={
-                    sel ? 'fill-teal-700 stroke-teal-900' : 'fill-stone-600 stroke-stone-800'
+                    sel
+                      ? 'fill-teal-700 stroke-teal-900'
+                      : customFill
+                        ? 'stroke-stone-800'
+                        : 'fill-stone-600 stroke-stone-800'
                   }
-                  strokeWidth={1}
+                  strokeWidth={isHollow ? 1.8 : 1.1}
                   vectorEffect="non-scaling-stroke"
                   strokeLinejoin="round"
                   onPointerDown={(e) => handlers.onElementDown('wall', w.id, e)}
-                  style={{ cursor: 'pointer' }}
+                  style={{ cursor: 'pointer', ...(customFill ? { fill: customFill } : {}) }}
                 />
               );
             })

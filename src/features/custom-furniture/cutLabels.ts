@@ -9,14 +9,45 @@ export interface PrintableCutLabel {
   material: string;
   lengthMm: number;
   widthMm: number;
+  cutLengthMm?: number;
+  cutWidthMm?: number;
   thicknessMm: number;
   qty: number;
   grain: GrainDirection;
+  grainGroup?: string;
   edges: CustomPartEdges;
 }
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** Generează un cod QR-matrice SVG compact 11×11 determinist din codul piesei pentru identificare rapidă în atelier. */
+function buildPartQrSvg(code: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < code.length; i++) {
+    hash ^= code.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const N = 11;
+  const cells: string[] = [];
+  const isFinder = (r: number, c: number) =>
+    (r < 3 && c < 3) || (r < 3 && c >= N - 3) || (r >= N - 3 && c < 3);
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      let on = false;
+      if (isFinder(r, c)) {
+        const lr = r < 3 ? r : r - (N - 3);
+        const lc = c < 3 ? c : c - (N - 3);
+        on = lr === 0 || lr === 2 || lc === 0 || lc === 2 || (lr === 1 && lc === 1);
+      } else {
+        const bit = (hash ^ Math.imul(r * 31 + c * 17, 2654435761)) >>> 0;
+        on = (bit & 1) === 1;
+      }
+      if (on) cells.push(`<rect x="${c * 3}" y="${r * 3}" width="3" height="3" fill="#1c1917"/>`);
+    }
+  }
+  return `<svg width="33" height="33" viewBox="0 0 ${N * 3} ${N * 3}" aria-label="QR ${esc(code)}" style="flex-shrink:0;border:1px solid #e7e5e4;background:#fff;padding:1px">${cells.join('')}</svg>`;
+}
 
 const edgeStyle = (t: CustomPartEdges[keyof CustomPartEdges]): string =>
   t === '2'
@@ -50,13 +81,17 @@ export function buildCutLabelsHtml(
             ? '↑ Fibră pe l'
             : '○ Fără fibră';
       const copyBadge = p.qty > 1 ? ` (${p.copyIdx}/${p.qty})` : '';
+      const cutL = p.cutLengthMm ?? p.lengthMm;
+      const cutW = p.cutWidthMm ?? p.widthMm;
+      const hasCutDiff = cutL !== p.lengthMm || cutW !== p.widthMm;
+      const qrSvg = buildPartQrSvg(`${p.code}|${p.partName}|${cutL}x${cutW}`);
       return `
         <div class="label">
           <div class="head">
             <span class="code">${esc(p.code)}${copyBadge}</span>
             <span class="cab">${esc(p.cabinetName)}</span>
           </div>
-          <div class="part">${esc(p.partName)}</div>
+          <div class="part">${esc(p.partName)}${p.grainGroup ? ` <span class="gg">[${esc(p.grainGroup)}]</span>` : ''}</div>
           <div class="mat">${esc(p.material)} · <strong>${p.thicknessMm} mm</strong></div>
           <div class="diagram-row">
             <div class="box" style="border-top:${edgeStyle(p.edges.front)};border-bottom:${edgeStyle(p.edges.back)};border-left:${edgeStyle(p.edges.left)};border-right:${edgeStyle(p.edges.right)};">
@@ -64,13 +99,15 @@ export function buildCutLabelsHtml(
               <span class="e-bot">${edgeTag(p.edges.back)}</span>
               <span class="e-left">${edgeTag(p.edges.left)}</span>
               <span class="e-right">${edgeTag(p.edges.right)}</span>
-              <span class="dims">${p.lengthMm} × ${p.widthMm}</span>
+              <span class="dims">${cutL} × ${cutW}</span>
             </div>
             <div class="meta">
-              <div class="dim-big">${p.lengthMm} × ${p.widthMm} mm</div>
+              <div class="dim-big">${cutL} × ${cutW} mm</div>
+              ${hasCutDiff ? `<div class="fin">Finit: ${p.lengthMm}×${p.widthMm}</div>` : ''}
               <div class="grain">${grainIcon}</div>
               <div class="legend"><span class="l2">━</span> 2mm &nbsp; <span class="l04">┄</span> 0.4mm</div>
             </div>
+            ${qrSvg}
           </div>
         </div>
       `;

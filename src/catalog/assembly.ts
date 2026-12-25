@@ -162,7 +162,12 @@ export function assemblyToParts(
     }
     const off: readonly [number, number, number] = [ox, oy, oz];
 
-    if (p.kind === 'horizontal' || p.kind === 'vertical' || p.kind === 'back') {
+    if (
+      p.kind === 'horizontal' ||
+      p.kind === 'vertical' ||
+      p.kind === 'back' ||
+      p.kind === 'filler'
+    ) {
       pushBox(
         p.id,
         p.name,

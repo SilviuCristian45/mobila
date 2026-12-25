@@ -21,6 +21,7 @@ const PIECE_PALETTE = [
 export function NestingDiagram({ nesting }: { nesting: NestingSummary }) {
   const [groupIdx, setGroupIdx] = useState(0);
   const [sheetIdx, setSheetIdx] = useState(0);
+  const [showCuts, setShowCuts] = useState(true);
 
   if (nesting.groups.length === 0) {
     return (
@@ -74,7 +75,7 @@ export function NestingDiagram({ nesting }: { nesting: NestingSummary }) {
                   : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
               }`}
             >
-              Coala {s.sheetIndex} ({s.utilizationPct}%)
+              {s.isOffcut ? `Rest #${s.sheetIndex}` : `Coala ${s.sheetIndex}`} ({s.utilizationPct}%)
             </button>
           ))}
         </div>
@@ -89,15 +90,31 @@ export function NestingDiagram({ nesting }: { nesting: NestingSummary }) {
 
       {sheet ? (
         <div className="rounded-xl border border-stone-200 bg-stone-50 p-2">
-          <div className="mb-1.5 flex items-center justify-between text-[10px] text-stone-600">
-            <span className="font-semibold">
-              Coala {sheet.sheetIndex}/{group.sheets.length} · {sheet.sheetWidthMm} ×{' '}
-              {sheet.sheetHeightMm} mm
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-[10px] text-stone-600">
+            <span className="flex items-center gap-1.5 font-semibold">
+              {sheet.isOffcut ? (
+                <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[9px] font-bold text-white uppercase">
+                  Rest Atelier
+                </span>
+              ) : null}
+              {sheet.isOffcut ? 'Rest' : 'Coala'} {sheet.sheetIndex}/{group.sheets.length} ·{' '}
+              {sheet.sheetWidthMm} × {sheet.sheetHeightMm} mm
             </span>
-            <span className="tabular-nums">
-              Utilizare <strong className="text-teal-800">{sheet.utilizationPct}%</strong> ·
-              Pierdere <strong className="text-amber-700">{sheet.wastePct}%</strong>
-            </span>
+            <div className="flex items-center gap-2">
+              <label className="flex cursor-pointer items-center gap-1 text-[10px] text-stone-600">
+                <input
+                  type="checkbox"
+                  checked={showCuts}
+                  onChange={(e) => setShowCuts(e.target.checked)}
+                  className="rounded border-stone-300"
+                />
+                <span>Ordine tăieturi ({sheet.cutSteps.length})</span>
+              </label>
+              <span className="tabular-nums">
+                Utilizare <strong className="text-teal-800">{sheet.utilizationPct}%</strong> ·
+                Pierdere <strong className="text-amber-700">{sheet.wastePct}%</strong>
+              </span>
+            </div>
           </div>
 
           <svg
@@ -156,18 +173,53 @@ export function NestingDiagram({ nesting }: { nesting: NestingSummary }) {
                       >
                         {p.widthMm}×{p.heightMm}
                         {p.rotated ? ' ↻' : ''}
+                        {p.grainGroup ? ` [${p.grainGroup}]` : ''}
                       </text>
                     </>
                   ) : null}
                 </g>
               );
             })}
+            {/* Ordinea tăieturilor ghilotină pe circular (T1, T2…) */}
+            {showCuts
+              ? sheet.cutSteps.slice(0, 24).map((c) => {
+                  const mx = (c.x1Mm + c.x2Mm) / 2;
+                  const my = (c.y1Mm + c.y2Mm) / 2;
+                  return (
+                    <g key={`cut-${c.step}`}>
+                      <line
+                        x1={c.x1Mm}
+                        y1={c.y1Mm}
+                        x2={c.x2Mm}
+                        y2={c.y2Mm}
+                        stroke="#dc2626"
+                        strokeWidth={8}
+                        strokeDasharray="24 14"
+                        opacity={0.7}
+                      />
+                      <circle cx={mx} cy={my} r={34} fill="#dc2626" opacity={0.9} />
+                      <text
+                        x={mx}
+                        y={my + 2}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        fontSize={32}
+                        fontWeight={800}
+                        fill="#ffffff"
+                      >
+                        {c.step}
+                      </text>
+                    </g>
+                  );
+                })
+              : null}
           </svg>
 
           <p className="mt-1 text-[10px] text-stone-500">
-            Pânză tăiere (kerf): {nesting.kerfMm} mm · Piese pe coală: {sheet.placements.length} ·
-            Total grup: {group.usedAreaM2} m² / {group.totalSheetAreaM2} m² ({group.utilizationPct}%
-            utilizat)
+            Pânză (kerf): {nesting.kerfMm} mm · Trim: {nesting.trimMm} mm · Piese pe coală:{' '}
+            {sheet.placements.length} · Total grup: {group.usedAreaM2} m² /{' '}
+            {group.totalSheetAreaM2} m² ({group.utilizationPct}% utilizat)
+            {group.offcutsUsed > 0 ? ` · ${group.offcutsUsed} rest(uri) folosite` : ''}
           </p>
         </div>
       ) : null}

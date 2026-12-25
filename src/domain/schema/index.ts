@@ -292,6 +292,7 @@ export const CUSTOM_PART_KINDS = [
   'rod',
   'leg',
   'handle',
+  'filler',
 ] as const;
 export type CustomPartKind = (typeof CUSTOM_PART_KINDS)[number];
 
@@ -303,6 +304,35 @@ export type GrainDirection = (typeof GRAIN_DIRECTIONS)[number];
 
 export const EDGE_BAND_THICKNESSES = ['none', '0.4', '2'] as const;
 export type EdgeBandThickness = (typeof EDGE_BAND_THICKNESSES)[number];
+
+export const DOOR_OVERLAYS = ['full', 'half', 'inset'] as const;
+export type DoorOverlay = (typeof DOOR_OVERLAYS)[number];
+
+export const DRAWER_SYSTEMS = ['pal_box', 'metalbox_16'] as const;
+export type DrawerSystem = (typeof DRAWER_SYSTEMS)[number];
+
+export const PART_CUTOUT_KINDS = [
+  'hob',
+  'sink',
+  'siphon_u',
+  'socket',
+  'pipe',
+  'led_channel',
+  'plinth_notch',
+] as const;
+export type PartCutoutKind = (typeof PART_CUTOUT_KINDS)[number];
+
+export const CustomPartCutoutSchema = z.strictObject({
+  id: IdSchema,
+  kind: z.enum(PART_CUTOUT_KINDS),
+  label: NameSchema.optional(),
+  xMm: MmSchema,
+  yMm: MmSchema,
+  widthMm: PosMmSchema,
+  heightMm: PosMmSchema,
+  depthMm: PosMmSchema.optional(),
+});
+export type CustomPartCutout = z.infer<typeof CustomPartCutoutSchema>;
 
 export const CustomPartEdgesSchema = z.strictObject({
   front: z.enum(EDGE_BAND_THICKNESSES),
@@ -333,8 +363,72 @@ export const CustomAssemblyPartSchema = z.strictObject({
   glassMaterialId: z.string().min(1).max(100).optional(),
   frontGapMm: z.number().int().min(0).max(20).optional(),
   locked: z.boolean().optional(),
+  /** Tip aplicare ușă: aplicată (full), semi-aplicată (half) sau îngropată (inset). */
+  doorOverlay: z.enum(DOOR_OVERLAYS).optional(),
+  /** Unghi deschidere balama (110°, 155°, 165°). */
+  hingeAngleDeg: z.union([z.literal(110), z.literal(155), z.literal(165)]).optional(),
+  /** Tip cutie sertar: PAL 18 mm sau Metalbox (Tandembox/Legrabox cu fund+spate 16 mm). */
+  drawerSystem: z.enum(DRAWER_SYSTEMS).optional(),
+  /** Grup de continuitate de fibră (ex. 'G1') pentru tăiere consecutivă din aceeași fâșie. */
+  grainGroup: z.string().max(40).optional(),
+  /** Diferență de înălțime stânga-dreapta (mm) pentru plăci tăiate oblic / sub scară / mansardă. */
+  topSlopeMm: z.number().int().min(-2000).max(2000).optional(),
+  /** Decupaje tehnologice pe piesă (plită, chiuvetă, sifon U, priză, țeavă, canal LED, decupaj plintă). */
+  cutouts: z.array(CustomPartCutoutSchema).max(20).optional(),
 });
 export type CustomAssemblyPart = z.infer<typeof CustomAssemblyPartSchema>;
+
+export const WorkshopOffcutSchema = z.strictObject({
+  id: IdSchema,
+  materialId: z.string().min(1).max(100),
+  thicknessMm: PosMmSchema,
+  lengthMm: PosMmSchema,
+  widthMm: PosMmSchema,
+  qty: z.number().int().min(1).max(100),
+});
+export type WorkshopOffcut = z.infer<typeof WorkshopOffcutSchema>;
+
+export const WorkshopSettingsSchema = z.strictObject({
+  /** Scade grosimea cantului ABS din cota de tăiere. */
+  deductEdgeBand: z.boolean().optional(),
+  /** Prefrezare mașină de căntuit (0, 1 sau 2 mm per muchie căntuită). */
+  preMillingMm: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
+  /** Grosime pânză circular (mm, implicit 4 mm). */
+  sawKerfMm: z.number().min(1).max(10).optional(),
+  /** Margine de îndreptare perimetrală coală (mm, implicit 10 mm). */
+  sheetTrimMm: z.number().int().min(0).max(50).optional(),
+  /** Preferință direcție tăiere ghilotină pe circular. */
+  cutDirection: z.enum(['auto', 'length', 'width']).optional(),
+  /** Dimensiuni maxime transport (casa scării / lift) pentru verificare automată. */
+  stairMaxLengthMm: PosMmSchema.optional(),
+  stairMaxWidthMm: PosMmSchema.optional(),
+  /** Putere bandă LED (W/ml, implicit 12 W/ml). */
+  ledWattsPerM: z.number().min(2).max(40).optional(),
+  /** Adaos comercial / marjă profit (%) pentru Oferta Client. */
+  markupPct: z.number().min(0).max(300).optional(),
+  /** Tarif manoperă atelier/montaj (bani RON / oră). */
+  laborHourRateMinor: MinorSchema.min(0).optional(),
+  /** Ore estimate manoperă + montaj. */
+  estimatedHours: z.number().min(0).max(500).optional(),
+  /** Suprascrieri proprii de preț per m² (bani RON) cheie = materialId. */
+  materialPriceOverrides: limitedRecord(z.string().max(100), MinorSchema.min(0)).optional(),
+});
+export type WorkshopSettings = z.infer<typeof WorkshopSettingsSchema>;
+
+export const SiteMeasurementSchema = z.strictObject({
+  widthTopMm: PosMmSchema,
+  widthMidMm: PosMmSchema,
+  widthBotMm: PosMmSchema,
+  heightLeftMm: PosMmSchema,
+  heightMidMm: PosMmSchema,
+  heightRightMm: PosMmSchema,
+  depthLeftMm: PosMmSchema,
+  depthRightMm: PosMmSchema,
+  cornerAngleDeg: z.number().min(70).max(110).optional(),
+  plinthHeightMm: z.number().int().min(0).max(300).optional(),
+  plinthDepthMm: z.number().int().min(0).max(100).optional(),
+});
+export type SiteMeasurement = z.infer<typeof SiteMeasurementSchema>;
 
 export const CustomAssemblyDefaultsSchema = z.strictObject({
   bodyMaterialId: z.string().min(1).max(100),
@@ -357,6 +451,9 @@ export const CustomAssemblySchema = z.strictObject({
   }),
   defaults: CustomAssemblyDefaultsSchema,
   parts: z.array(CustomAssemblyPartSchema).max(500),
+  workshop: WorkshopSettingsSchema.optional(),
+  offcuts: z.array(WorkshopOffcutSchema).max(100).optional(),
+  siteMeasure: SiteMeasurementSchema.optional(),
 });
 export type CustomAssembly = z.infer<typeof CustomAssemblySchema>;
 
