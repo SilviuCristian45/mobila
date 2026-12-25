@@ -26,6 +26,14 @@ export const ROOM_PRESETS: readonly RoomPreset[] = [
     depthMm: 4000,
     notch: { widthMm: 1800, depthMm: 1500 },
   },
+  {
+    id: 'curved-balcony',
+    label: 'Balcon rotund',
+    type: 'other',
+    widthMm: 3200,
+    depthMm: 1500,
+    curvedBalcony: { arcSegments: 5, withWindows: true },
+  },
 ];
 
 /** Zone exterioare predefinite (dimensiuni în mm): teren, fundație, parcare, garaj, hală, terasă. */
@@ -50,6 +58,27 @@ function lPolygon(w: number, d: number, cw: number, cd: number): Pt[] {
   ];
 }
 
+/** Poligonul de bază (orar pe ecran) al unui balcon semirotund cu spatele drept sus și arcul jos. */
+function curvedBalconyPolygon(w: number, d: number, segs: number): Pt[] {
+  const straightSide = Math.round(d * 0.35);
+  const arcRy = d - straightSide;
+  const arcRx = w / 2;
+  const cx = arcRx;
+  const cy = straightSide;
+  const pts: Pt[] = [
+    { x: 0, y: 0 },
+    { x: w, y: 0 },
+  ];
+  for (let i = 0; i <= segs; i++) {
+    const theta = (Math.PI * i) / segs;
+    const px = Math.round(cx + Math.cos(theta) * arcRx);
+    const py = Math.round(cy + Math.sin(theta) * arcRy);
+    const last = pts[pts.length - 1]!;
+    if (Math.hypot(px - last.x, py - last.y) >= 100) pts.push({ x: px, y: py });
+  }
+  return pts;
+}
+
 /** Rotește poligonul cu `turns` sferturi orare și îl readuce cu colțul casetei în (0, 0). */
 function turn(points: Pt[], turns: number): Pt[] {
   let pts = points;
@@ -62,6 +91,20 @@ function turn(points: Pt[], turns: number): Pt[] {
 /** Presetul în orientarea cerută (`turns` sferturi orare): la dreptunghi se inversează dimensiunile la rotire impară. */
 export function orient(p: RoomPreset, turns: number): RoomPreset {
   const k = ((turns % 4) + 4) % 4;
+  if (p.curvedBalcony) {
+    const base = p.base ?? { widthMm: p.widthMm, depthMm: p.depthMm };
+    const pts = turn(
+      curvedBalconyPolygon(base.widthMm, base.depthMm, p.curvedBalcony.arcSegments),
+      k,
+    );
+    return {
+      ...p,
+      turns: k,
+      base,
+      widthMm: Math.max(...pts.map((q) => q.x)),
+      depthMm: Math.max(...pts.map((q) => q.y)),
+    };
+  }
   if (!p.notch) return k % 2 === 1 ? { ...p, widthMm: p.depthMm, depthMm: p.widthMm } : p;
   const base = p.base ?? { widthMm: p.widthMm, depthMm: p.depthMm };
   const pts = turn(lPolygon(base.widthMm, base.depthMm, p.notch.widthMm, p.notch.depthMm), k);
@@ -76,6 +119,13 @@ export function orient(p: RoomPreset, turns: number): RoomPreset {
 
 /** Poligonul interior al presetului orientat, cu colțul casetei în (0, 0). */
 export function roomShape(p: RoomPreset): Pt[] {
+  if (p.curvedBalcony) {
+    const base = p.base ?? { widthMm: p.widthMm, depthMm: p.depthMm };
+    return turn(
+      curvedBalconyPolygon(base.widthMm, base.depthMm, p.curvedBalcony.arcSegments),
+      p.turns ?? 0,
+    );
+  }
   if (!p.notch) {
     return [
       { x: 0, y: 0 },

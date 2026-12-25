@@ -121,6 +121,8 @@ export interface NewCurvedBalconyInput {
   depthMm?: number;
   /** Număr de segmente pe arcul curb (implicit 5). */
   arcSegments?: number;
+  /** Câte sferturi de cerc orare e rotit balconul (0 = arc jos, 1 = stânga, 2 = sus, 3 = dreapta). */
+  turns?: number;
   /** Dacă este true (implicit), montează automat geamuri panoramice pe tot arcul curb. */
   withWindows?: boolean;
   /** Nivelul pe care se adaugă (implicit primul nivel). */
@@ -158,26 +160,33 @@ export function addCurvedBalcony(
   const straightSide = Math.round(depthMm * 0.35);
   const arcRy = depthMm - straightSide;
   const arcRx = widthMm / 2;
-  const cx = x0 + arcRx;
-  const cy = y0 + straightSide;
-
   const rawPts: Pt[] = [
-    { x: x0, y: y0 },
-    { x: x0 + widthMm, y: y0 },
+    { x: 0, y: 0 },
+    { x: widthMm, y: 0 },
   ];
   // Arc de la unghiul 0 (dreapta) la π (stânga), prin +Y (jos)
   for (let i = 0; i <= segs; i++) {
     const theta = (Math.PI * i) / segs;
-    const px = Math.round(cx + Math.cos(theta) * arcRx);
-    const py = Math.round(cy + Math.sin(theta) * arcRy);
+    const px = Math.round(arcRx + Math.cos(theta) * arcRx);
+    const py = Math.round(straightSide + Math.sin(theta) * arcRy);
     const last = rawPts[rawPts.length - 1]!;
     if (Math.hypot(px - last.x, py - last.y) >= 100) {
       rawPts.push({ x: px, y: py });
     }
   }
 
-  // Asigurăm orientarea orară (signedArea > 0)
-  const pts = signedArea(rawPts) > 0 ? rawPts : [...rawPts].reverse();
+  // Rotire în sferturi de cerc (0–3) și translatare la (x0, y0)
+  const k = (((input.turns ?? 0) % 4) + 4) % 4;
+  let rotated = rawPts;
+  for (let r = 0; r < k; r++) {
+    rotated = rotated.map((p) => ({ x: -p.y, y: p.x }));
+  }
+  const minX = Math.min(...rotated.map((p) => p.x));
+  const minY = Math.min(...rotated.map((p) => p.y));
+  const shifted = rotated.map((p) => ({ x: p.x - minX + x0, y: p.y - minY + y0 }));
+
+  // Asigurăm orientarea orară (signedArea > 0) păstrând peretele drept din spate pe index 0
+  const pts = signedArea(shifted) > 0 ? shifted : [shifted[0]!, ...shifted.slice(1).reverse()];
 
   const next = cloneDocument(doc);
   const nodeIds: string[] = [];

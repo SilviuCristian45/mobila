@@ -1,6 +1,7 @@
 // Piese comune ale editorului 2D, fără React: constante, tipuri ale gesturilor și ale confirmărilor, funcții pure mici.
 // Separate de `PlanEditor.tsx` ca acesta să rămână compoziția stării, a gesturilor și a afișării (audit F-16).
 import {
+  addCurvedBalcony,
   addPolyRoomShared,
   addRectRoomShared,
   type ProjectDocument,
@@ -108,6 +109,24 @@ export function buildRoom(
   name?: string,
   levelId?: string,
 ): Result<{ doc: ProjectDocument; roomId: string }> {
+  if (preset.curvedBalcony) {
+    const base = preset.base ?? { widthMm: preset.widthMm, depthMm: preset.depthMm };
+    return addCurvedBalcony(
+      doc,
+      {
+        x: anchor.x,
+        y: anchor.y,
+        widthMm: base.widthMm,
+        depthMm: base.depthMm,
+        arcSegments: preset.curvedBalcony.arcSegments,
+        withWindows: preset.curvedBalcony.withWindows,
+        turns: preset.turns,
+        name,
+        levelId,
+      },
+      genId,
+    );
+  }
   if (preset.notch) {
     return addPolyRoomShared(
       doc,

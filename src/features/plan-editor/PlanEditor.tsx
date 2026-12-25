@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  addCurvedBalcony,
   addLevel,
   addManualLine,
   addObject,
@@ -515,28 +514,6 @@ export function PlanEditor({
     [run, genId],
   );
 
-  const onAddCurvedBalcony = useCallback(() => {
-    const cx = Math.round(((size.w / 2 - view.panX) / view.zoom - 1600) / grid) * grid;
-    const cy = Math.round(((size.h / 2 - view.panY) / view.zoom - 750) / grid) * grid;
-    const err = addAndSelect('Adaugă balcon rotund cu geamuri', 'room', (d) => {
-      const r = addCurvedBalcony(
-        d,
-        {
-          x: cx,
-          y: cy,
-          widthMm: 3200,
-          depthMm: 1500,
-          arcSegments: 5,
-          withWindows: true,
-          levelId: activeLevelId,
-        },
-        genId,
-      );
-      return r.ok ? { ok: true, value: { doc: r.value.doc, id: r.value.roomId } } : r;
-    });
-    if (err) setNotice({ tone: 'error', text: err });
-  }, [addAndSelect, genId, activeLevelId, size.w, size.h, view.panX, view.panY, view.zoom, grid]);
-
   const onAddRoom = useCallback(
     (v: { widthMm: number; depthMm: number; x: number; y: number }): string | null =>
       addAndSelect('Adaugă cameră', 'room', (d) => {
@@ -945,7 +922,6 @@ export function PlanEditor({
                   scope={scope}
                   onPress={startPlacing}
                   onPlaceCentered={placeCentered}
-                  onAddCurvedBalcony={onAddCurvedBalcony}
                 />
                 <RoomList
                   doc={doc}

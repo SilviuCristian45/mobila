@@ -126,7 +126,9 @@ export function usePlacement(ctx: PlacementContext): {
       );
       const found = built.ok ? analyzeGeometry(built.value.doc).issues : [];
       const interior = shape.map((p) => ({ x: p.x + snap.anchor.x, y: p.y + snap.anchor.y }));
-      const axes = axesFromInteriorPolygon(interior, thicknessMm);
+      const axes = preset.curvedBalcony
+        ? { ok: true as const, value: interior }
+        : axesFromInteriorPolygon(interior, thicknessMm);
       return {
         preset,
         anchor: snap.anchor,
