@@ -1,63 +1,157 @@
+<div align="center">
+
+<img src="./public/icon-192.png" alt="RoomCraft Logo" width="88" height="88" />
+
 # RoomCraft
 
-Studio web 2D/3D de proiectare rezidențială, amenajări interior & exterior, instalații (MEP), mobilă la comandă și deviz de buget — 100% local în browser, fără cont și fără backend.
+**Studio 2D / 3D gratuit și 100% offline pentru proiectare rezidențială, amenajări interior & exterior, instalații MEP, mobilă la comandă și devize de șantier.**
 
-## Versionare (SemVer)
+[![Release](https://img.shields.io/github/v/release/SilviuCristian45/mobila?label=Versiune&color=0f766e)](https://github.com/SilviuCristian45/mobila/releases/latest)
+[![Desktop](https://img.shields.io/badge/Desktop-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1c1917?logo=tauri&logoColor=white)](https://github.com/SilviuCristian45/mobila/releases)
+[![Size](<https://img.shields.io/badge/Installer-~2.5%20MB%20(Rust%20%2F%20Tauri%20v2)-b45309>)](https://github.com/SilviuCristian45/mobila/releases)
+[![RAM](https://img.shields.io/badge/Consum%20RAM-~115%20MB-059669)](#aplicație-desktop-windows-macos-linux)
+[![CI](https://github.com/SilviuCristian45/mobila/actions/workflows/ci.yml/badge.svg)](https://github.com/SilviuCristian45/mobila/actions/workflows/ci.yml)
 
-Proiectul folosește **Semantic Versioning 2.0.0** (`MAJOR.MINOR.PATCH`), cu `package.json` ca sursă unică de adevăr (`NEXT_PUBLIC_APP_VERSION` injectat automat în `next.config.mjs`) și istoric în [`CHANGELOG.md`](./CHANGELOG.md).
+**Fără cont · Fără abonament · Datele rămân 100% pe dispozitivul tău**
 
-- `pnpm version:patch` — crește versiunea patch (`1.0.0` → `1.0.1`)
-- `pnpm version:minor` — crește versiunea minor (`1.0.0` → `1.1.0`)
-- `pnpm version:major` — crește versiunea major (`1.0.0` → `2.0.0`)
-- Pentru tag Git: `git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin main --follow-tags`
+[Descarcă Desktop (Win / Mac / Linux)](https://github.com/SilviuCristian45/mobila/releases) · [Funcționalități](#-funcționalități-principale) · [Capturi de ecran](#-capturi-de-ecran) · [Dezvoltare locală](#-dezvoltare-locală)
 
-## Cerințe
+---
 
-- Node.js **≥ 22.12** (fixat la `22.23.4` în `.nvmrc`); `engine-strict` este activ.
-- **pnpm** `10.34.9` (câmpul `packageManager`; `corepack enable` îl activează).
+![Demo RoomCraft — 2D, Split 2D+3D, Tur Meșter 3rd-Person, Mobilă la comandă și Buget](./docs/media/roomcraft-demo.gif)
 
-## Comenzi
+</div>
 
-| Comandă                             | Ce face                                                                                                             |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `pnpm install --frozen-lockfile`    | instalează exact versiunile din `pnpm-lock.yaml`                                                                    |
-| `pnpm dev`                          | server de dezvoltare                                                                                                |
-| `pnpm build`                        | export static în `out/`                                                                                             |
-| `pnpm build:base`                   | export static cu `basePath=/rc-test` în `out-base/`                                                                 |
-| `pnpm format:check` / `pnpm format` | Prettier                                                                                                            |
-| `pnpm lint`                         | ESLint (config Next + TypeScript)                                                                                   |
-| `pnpm typecheck`                    | `tsc --noEmit` (strict + `noUncheckedIndexedAccess`)                                                                |
-| `pnpm depcruise`                    | poartă de arhitectură: regulile de straturi din `docs/ARCHITECTURE.md` §3                                           |
-| `pnpm license:check`                | poartă de licențe: `license-policy.json`; eșuează la orice licență nepermisă/necunoscută                            |
-| `pnpm test` / `pnpm test:coverage`  | teste unitare (inclusiv porțile care trebuie să eșueze la încălcări) / cu acoperire                                 |
-| `pnpm e2e` / `pnpm e2e:base`        | Playwright (Chromium, Firefox, WebKit) pe `out/` / `out-base/`, servite fără rescrieri SPA                          |
-| `pnpm e2e:storage`                  | construiește harness-ul și rulează testele de persistență în Chromium/Firefox/WebKit (IndexedDB și Web Locks reale) |
-| `pnpm verify`                       | format + lint + tipuri + depcruise + licențe + teste + build                                                        |
-| `pnpm verify:e2e`                   | build + E2E la rădăcină și cu `basePath`                                                                            |
-| `pnpm desktop:dev`                  | pornește aplicația desktop nativă (Tauri v2 / Rust) în mod dezvoltare                                               |
-| `pnpm desktop:build`                | construiește binarul desktop și instalerele native (Windows `.msi`/`.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb`)  |
-| `pnpm desktop:icons`                | regenerează iconițele cross-platform (`src-tauri/icons/`) din `public/icon-512.png`                                 |
+---
 
-La prima rulare E2E: `pnpm exec playwright install chromium firefox webkit`.
+## De ce RoomCraft?
 
-## Aplicație Desktop (Windows, macOS, Linux — Tauri v2 / Rust)
+Construit special pentru **meșteri, constructori, instalatori, tâmplari și proprietari** care vor o unealtă rapidă, clară și complet gratuită:
 
-RoomCraft include un wrapper desktop nativ și ultra-lightweight bazat pe **Tauri v2 (Rust)** în `src-tauri/`, care împachetează exportul static `out/` în WebView-ul nativ al sistemului de operare (WebView2 pe Windows, WKWebView pe macOS, WebKitGTK pe Linux), fără Chromium duplicat.
+- **Ultra-lightweight pe Desktop (Rust / Tauri v2)**: installer de **~2,5 MB** și consum de **~115 MB RAM** (de 5× mai puțin decât Electron), folosind WebView-ul nativ al sistemului de operare.
+- **100% local & offline**: funcționează direct pe șantier fără internet, cu salvare automată în baza de date locală + backup opțional în folder local (Google Drive Desktop / OneDrive / stick USB) sau Google Drive Cloud.
+- **Prezentare ușoară către clienți non-tehnici**: modul **🧢 Tur Meșter (3rd-Person)** îți permite să plimbi un omuleț cu șapcă roșie (la scară reală ~1,75 m) prin proiect cu `WASD` + mouse, exact ca într-un joc video.
 
-- **Cerințe locale pentru compilare desktop**: Rust (`rustup`, stabil) + C++ Build Tools (Windows), Xcode Command Line Tools (macOS) sau `libwebkit2gtk-4.1-dev` (Linux).
-- **Integrare nativă**: dialoguri native de salvare pentru toate exporturile (`.roomcraft.json`, `.xlsx`, `.csv`, `.svg`, `.png`, `.glb`, `.obj`, `.stl`) și acces nativ la folderul local de backup prin comenzi Rust (`src-tauri/src/lib.rs` + `src/lib/desktop-bridge.ts`).
-- **Build automat cross-platform**: workflow-ul [`.github/workflows/desktop-release.yml`](./.github/workflows/desktop-release.yml) compilează pachetele pentru Windows, macOS (Apple Silicon & Intel) și Linux la fiecare tag `v*` sau rulare manuală.
+---
 
-## Versiuni
+## 📥 Aplicație Desktop (Windows, macOS, Linux)
 
-Combinația React 19.3.1 + react-konva 19.3.2 + konva 10.9.0 + three 0.186.1 + @react-three/fiber 9.8.2 + @react-three/drei 10.7.9 este cea validată în Etapa 0 (`docs/STAGE0_REPORT.md`). Toate versiunile sunt **exacte** (fără `^`/`~`, `save-exact=true`); nu se fac actualizări automate. @react-three/fiber 9.8.2 cere `react >=19 <19.4`, react-konva 19.3.2 cere `react ^19.3.0` → rămânem pe React 19.3.x până la validarea unei alte combinații.
+Descarcă ultima versiune precompilată din [**GitHub Releases**](https://github.com/SilviuCristian45/mobila/releases):
 
-## Structură
+| Platformă                         | Pachet                             | Dimensiune estimată |
+| --------------------------------- | ---------------------------------- | ------------------- |
+| **Windows (x64)**                 | `.exe` (NSIS Setup) / `.msi` (WiX) | ~2,5 – 3,1 MB       |
+| **macOS (Apple Silicon & Intel)** | `.dmg`                             | ~4 – 6 MB           |
+| **Linux (x64)**                   | `.AppImage` / `.deb` / `.rpm`      | ~4 – 6 MB           |
 
-- `src/domain` — nucleul pur (zod + TypeScript, fără React/DOM/platformă): `schema`, `geometry`, `money`, `quantities`, `budget`, `scene`, `integrity`, `cascade`, `io`.
-- `src/persistence` — Dexie/IndexedDB, blocări Web Locks, erori de stocare; `src/state` — sesiune de proiect (undo/redo, autosave), gestionar de proiecte, selectori memoizați (independente de React).
-- `src/lib/project-runtime` — adaptorul pentru browser (ProjectProvider, hook-uri React) peste `state/`; `src/features/projects` (dashboard) și `src/features/editor-shell` (ruta editorului); `src/features/plan-editor` (plan 2D, SVG) și `src/catalog` (catalogul încorporat de obiecte: date, rețete parametrice, previzualizări — pur) cu `src/features/catalog` (browser + proprietăți); `src/materials` (catalogul de materiale și texturile procedurale — pur) cu `src/features/materials` (panou); `src/features/viewer-3d` (vizualizare 3D, doar citire, R3F încărcat doar pe client); `src/ui` — componente generice.
-- `src/app` — rute (doar compoziție); `src/features` — module de funcționalități; `src/lib` — utilitare (`asset()` pentru `basePath`).
-- `spikes/stage0` — prototipurile Etapei 0 (păstrate; NU fac parte din aplicație, sunt excluse din lint/tipuri/teste/depcruise).
-- `docs/` — specificații, arhitectură, model de date, decizii, rapoarte.
-- `tests/fixtures/gates` — fixture-uri care încalcă intenționat regulile, folosite de testele porților.
+**Integrări native desktop incluse:**
+
+- Dublu-clic direct pe orice fișier `.roomcraft.json` din Windows Explorer / Finder (cu single-instance).
+- Dialoguri native OS „Save As” pentru toate exporturile (`.xlsx`, `.csv`, `.svg`, `.dxf`, `.png`, `.glb`, `.obj`, `.stl`) + notificare cu buton **„Deschide în folder”**.
+- Memorie automată pentru poziția, dimensiunea și starea maximizată a ferestrei.
+- Verificare automată discretă de actualizări pe GitHub Releases.
+
+---
+
+## ✨ Funcționalități principale
+
+### 📐 Plan 2D & Inginerie Construcții
+
+- **Editor 2D multi-etaj** (Subsol, Parter, Etaje, Mansardă) cu fantomă de aliniere (_onion-skin_), Ortho 90°, ghidaje inteligente, riglă liberă (`M`) și schiță de fundal calibrabilă.
+- **Declară cameră din pereți uniți**: desenezi liber pereți în orice formă (dreptunghi, L, poligon sau pereți despărțitori), iar RoomCraft detectează automat conturul închis și îți permite să îl declari instant ca _Bucătărie, Baie, Living, Dormitor, Hol_ etc.
+- **Build Exterior & Acoperișuri**: 11 tipuri de acoperișuri 3D parametrice (2 ape, 4 ape, plat cu atic, mansardat, piramidal, cruce, lucarnă), uși, ferestre, garduri, terase și curți.
+- **Instalații MEP**: straturi electrice, sanitare, termice, HVAC și energie verde, rutare 2D și verificări de siguranță.
+- **Inginerie Construcții**: tablou de tâmplărie, scară parametrică (formula Blondel), secțiune verticală `A–A'` (`SVG`) și **Calculator rapid de consumabile de șantier** (amorsă, glet, lavabilă, parchet, gresie/faianță, adeziv, chit, plintă — rotunjite la saci, găleți, cutii și bare).
+
+### 🧊 Vizualizare 3D & 🧢 Tur Meșter (3rd-Person)
+
+- **Mod Split-View (`2D + 3D`)** în timp real + **Vizualizare 3D** cu umbre dinamice, simulare solară (_Zi / Apus / Noapte_), lumini automate pe corpuri, secțiune 3D orizontală și Gizmo 3D stil Unity (`W` Mută / `R` Scalează).
+- **🧢 Tur Meșter (3rd-Person)**: omuleț animat cu șapcă roșie (~1,75 m) controlat cu `WASD` / Săgeți, `Shift` (alergare), `Space` (săritură) și mouse (cameră + zoom).
+- **Export 3D**: `GLB`, `OBJ`, `STL` și capturi HD `PNG`.
+
+### 🪚 Mobilă la Comandă & Atelier
+
+- Configurator parametric de corpuri cu previzualizare 3D izolată, **optimizare 2D pe coli (Nesting)** multi-corp, **fișă de debitare (`CSV` / `Excel`)**, hartă de găurire **Sistem 32 / DXF CNC** și ghid de asamblare pas-cu-pas.
+- **Etichete de debitare printabile** cu cod QR, direcția fibrei și diagrama canturilor ABS (`0.4` / `2 mm`) — atât în format **A4**, cât și **Imprimantă Termică (`100×50 mm`)**.
+
+### 💰 Buget, Devize & Unelte de Șantier
+
+- **Profil Firmă / Meșter** (logo, CUI, telefon, TVA, valabilitate) + **Tarifele Mele de Manoperă** aplicabile cu 1 clic în Buget.
+- **Ofertă PDF Generală + Grafic de Șantier pe zile (Gantt SVG)** cu antetul firmei tale, gata de trimis clientului.
+- **Listă de cumpărături „Estimat vs. Real”** grupată **Pe Etape** sau **Pe Raioane (Dedeman / Leroy Merlin)** cu export 1-clic pentru **WhatsApp**.
+- **🦺 Mod Șantier**: contrast ridicat și butoane mari pentru lucru pe laptop în lumină puternică sau touchscreen.
+
+---
+
+## 📸 Capturi de ecran
+
+|              Dashboard & Șabloane rapide              |              Plan 2D & Cote automate              |
+| :---------------------------------------------------: | :-----------------------------------------------: |
+| ![Dashboard RoomCraft](./docs/media/01-dashboard.png) | ![Plan 2D RoomCraft](./docs/media/02-plan-2d.png) |
+
+|           Mod Split-View (2D + 3D live)           |           🧢 Tur Meșter 3rd-Person (WASD + Mouse)           |
+| :-----------------------------------------------: | :---------------------------------------------------------: |
+| ![Split 2D + 3D](./docs/media/03-split-2d-3d.png) | ![Tur Meșter 3rd-Person](./docs/media/04-tur-mester-3d.png) |
+
+|              Configurator Mobilă la Comandă              |         Buget, Tarife & Ofertă PDF + Gantt         |
+| :------------------------------------------------------: | :------------------------------------------------: |
+| ![Mobilă la comandă](./docs/media/05-mobila-comanda.png) | ![Buget și Deviz](./docs/media/06-buget-deviz.png) |
+
+---
+
+## 🛠️ Dezvoltare locală
+
+### Cerințe
+
+- **Node.js ≥ 22.12** & **pnpm 10.34.9** (`corepack enable`)
+- Pentru aplicația desktop: **Rust stabil (`rustup`)** + C++ Build Tools (Windows) / Xcode CLT (macOS) / `libwebkit2gtk-4.1-dev` (Linux).
+
+### Comenzi principale
+
+```bash
+# Instalare dependențe
+pnpm install --frozen-lockfile
+
+# Pornire server web de dezvoltare
+pnpm dev
+
+# Pornire aplicație desktop (Tauri v2 / Rust) în mod dezvoltare
+pnpm desktop:dev
+
+# Export static web (în out/)
+pnpm build
+
+# Compilare binar desktop & instalere native (src-tauri/target/release/bundle/)
+pnpm desktop:build
+
+# Verificare completă (Prettier + ESLint + TypeScript + Dependency Cruiser + Licențe + Vitest + Build)
+pnpm verify
+```
+
+### Structura proiectului
+
+```text
+├── src/
+│   ├── domain/          # Nucleu TypeScript pur (geometrie, buget, consumabile, raioane, Gantt, CNC, detecție camere)
+│   ├── catalog/         # Catalog procedural de mobilier, construcții, acoperișuri și instalații MEP
+│   ├── materials/       # Catalog materiale și texturi procedurale tileable
+│   ├── persistence/     # Dexie / IndexedDB, Web Locks și recuperare sigură
+│   ├── state/           # Sesiune de proiect, Undo/Redo atomic, Autosave, selectori memoizați
+│   ├── features/        # Plan 2D, Viewer 3D + Tur Meșter, Mobilă la comandă, Buget, Proiecte
+│   ├── lib/             # Desktop bridge Tauri, auto-updater, Profil Firmă, Tarife, Mod Șantier, Backup
+│   └── ui/              # Componente UI generice accesibile
+├── src-tauri/           # Backend nativ Rust (Tauri v2) — dialoguri OS, fs, single-instance, window state
+├── tests/               # Teste unitare, teste UI și porți de arhitectură / puritate / licențe
+├── e2e/                 # Teste Playwright (Chromium, Firefox, WebKit)
+└── .github/workflows/   # CI + Desktop Release automat (Windows, macOS, Linux)
+```
+
+### Versionare (SemVer)
+
+```bash
+pnpm version:patch   # 1.1.0 → 1.1.1
+pnpm version:minor   # 1.1.0 → 1.2.0
+pnpm version:major   # 1.1.0 → 2.0.0
+```
+
+Publicarea unui tag `vX.Y.Z` (`git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin main --follow-tags`) pornește automat build-urile native pentru **Windows, macOS și Linux** în GitHub Actions.
