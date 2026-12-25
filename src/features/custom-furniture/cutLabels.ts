@@ -50,18 +50,16 @@ function buildPartQrSvg(code: string): string {
 }
 
 const edgeStyle = (t: CustomPartEdges[keyof CustomPartEdges]): string =>
-  t === '2'
-    ? '3px solid #0f766e'
-    : t === '0.4'
-      ? '2px dashed #d97706'
-      : '1px dotted #d6d3d1';
+  t === '2' ? '3px solid #0f766e' : t === '0.4' ? '2px dashed #d97706' : '1px dotted #d6d3d1';
 
-const edgeTag = (t: CustomPartEdges[keyof CustomPartEdges]): string =>
-  t === 'none' ? '' : `${t}`;
+const edgeTag = (t: CustomPartEdges[keyof CustomPartEdges]): string => (t === 'none' ? '' : `${t}`);
+
+export type CutLabelPrintFormat = 'a4' | 'thermal';
 
 export function buildCutLabelsHtml(
   projectName: string,
   items: readonly PrintableCutLabel[],
+  format: CutLabelPrintFormat = 'a4',
 ): string {
   // Expandăm pe cantitate astfel încât fiecare placă fizică debitată să aibă propria ei etichetă!
   const expanded: Array<PrintableCutLabel & { copyIdx: number }> = [];
@@ -114,17 +112,25 @@ export function buildCutLabelsHtml(
     })
     .join('');
 
+  const isThermal = format === 'thermal';
+  const pageCss = isThermal
+    ? `@page { size: 100mm 50mm; margin: 2mm; }
+    .topbar { display: none; }
+    .grid { display: block; }
+    .label { width: 96mm; height: 46mm; margin: 0; page-break-after: always; break-after: page; }`
+    : `@page { size: A4 portrait; margin: 8mm; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; }`;
+
   return `<!doctype html>
 <html lang="ro">
 <head>
   <meta charset="utf-8" />
-  <title>Etichete debitare A4 — ${esc(projectName)}</title>
+  <title>Etichete debitare (${isThermal ? 'Termică 100×50 mm' : 'A4'}) — ${esc(projectName)}</title>
   <style>
-    @page { size: A4 portrait; margin: 8mm; }
+    ${pageCss}
     * { box-sizing: border-box; }
-    body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; margin: 0; padding: 8px; color: #1c1917; background: #fff; }
+    body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; margin: 0; padding: ${isThermal ? '0' : '8px'}; color: #1c1917; background: #fff; }
     .topbar { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid #d6d3d1; padding-bottom: 6px; margin-bottom: 10px; font-size: 11px; color: #57534e; }
-    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; }
     .label { border: 1px solid #a8a29e; border-radius: 6px; padding: 7px 8px; break-inside: avoid; page-break-inside: avoid; background: #fff; }
     .head { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-bottom: 3px; }
     .code { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; font-weight: 700; background: #1c1917; color: #fff; padding: 1px 5px; border-radius: 4px; }

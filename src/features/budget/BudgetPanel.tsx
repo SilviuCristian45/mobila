@@ -7,7 +7,9 @@ import {
   PRICE_SOURCE_LABELS_RO,
   UNIT_LABELS_RO,
   addManualLine,
+  analyzeGeometry,
   budgetToCsv,
+  computeSiteConsumables,
   groupBudgetByStages,
   removeManualLine,
   roomLabel,
@@ -25,7 +27,14 @@ import {
   type ProjectDocument,
   type Totals,
 } from '@/domain';
-import { budgetFileName, budgetXlsxFileName, downloadBlob, downloadTextFile } from '@/lib/download';
+import { readCraftsmanRates } from '@/lib/craftsman-rates';
+import {
+  budgetFileName,
+  budgetXlsxFileName,
+  downloadBlob,
+  downloadTextFile,
+  safeFileStem,
+} from '@/lib/download';
 import { formatMoney } from '@/lib/format';
 import { newId } from '@/lib/ids';
 import { describeCommitFailure } from '@/lib/messages';
@@ -33,10 +42,12 @@ import { selectBudget } from '@/state/selectors';
 import type { CommitResult, ProjectSession, SessionState } from '@/state/session';
 import { Button } from '@/ui/Button';
 import { ConfirmDialog } from '@/ui/ConfirmDialog';
+import { CraftsmanRatesModal } from '@/ui/CraftsmanRatesModal';
 import { Alert, Badge } from '@/ui/feedback';
 import { IconDownload, IconPlus } from '@/ui/icons';
 import { InlineNumber, InlineText } from './InlineFields';
 import { ManualLineDialog } from './ManualLineDialog';
+import { buildProjectQuoteHtml } from './projectQuote';
 import { ShoppingTracker } from './ShoppingTracker';
 import { TraceDialog } from './TraceDialog';
 
@@ -105,6 +116,100 @@ export function BudgetPanel({
   const [removing, setRemoving] = useState<ManualLine | null>(null);
   const [separator, setSeparator] = useState<CsvSeparator>(';');
   const [xlsxBusy, setXlsxBusy] = useState(false);
+  const [ratesOpen, setRatesOpen] = useState(false);
+
+  const exportQuotePdf = () => {
+    if (!result.ok) return;
+    const html = buildProjectQuoteHtml(doc, result.summary);
+    const win =
+      typeof window !== 'undefined' ? window.open('', '_blank', 'noopener,noreferrer') : null;
+    if (!win) {
+      downloadTextFile(
+        `${safeFileStem(doc.name, 'proiect')}-oferta-deviz.html`,
+        html,
+        'text/html;charset=utf-8',
+      );
+      return;
+    }
+    win.document.write(html);
+    win.document.close();
+  };
+
+  const applyCraftsmanLaborRates = () => {
+    if (!editable) return;
+    const rates = readCraftsmanRates();
+    const geom = analyzeGeometry(doc);
+    const cons = computeSiteConsumables(doc, geom, { wastePercent: 10, paintCoats: 2 });
+    const cabinetCount = Object.values(doc.objects).filter(
+      (o) => o.customAssembly !== undefined,
+    ).length;
+
+    const vatBp = doc.settings.defaultVatBp;
+    const toAdd: ManualLineInput[] = [];
+    if (cons.netWallPaintAreaM2 > 0.5 && rates.paintAndPuttyPerM2 > 0) {
+      toAdd.push({
+        category: 'labor',
+        description: 'Manoperă glet + amorsă + lavabilă (tariful meu)',
+        unit: 'm2',
+        quantity: cons.netWallPaintAreaM2,
+        unitPriceMinor: Math.round(rates.paintAndPuttyPerM2 * 100),
+        vatBp,
+      });
+    }
+    if (cons.dryFloorAreaM2 > 0.5 && rates.parquetInstallPerM2 > 0) {
+      toAdd.push({
+        category: 'labor',
+        description: 'Manoperă montaj parchet + plintă (tariful meu)',
+        unit: 'm2',
+        quantity: cons.dryFloorAreaM2,
+        unitPriceMinor: Math.round(rates.parquetInstallPerM2 * 100),
+        vatBp,
+      });
+    }
+    const tileM2 = cons.wetFloorAreaM2 + cons.wetWallTileAreaM2;
+    if (tileM2 > 0.5 && rates.tileInstallPerM2 > 0) {
+      toAdd.push({
+        category: 'labor',
+        description: 'Manoperă placare gresie & faianță (tariful meu)',
+        unit: 'm2',
+        quantity: Math.round(tileM2 * 100) / 100,
+        unitPriceMinor: Math.round(rates.tileInstallPerM2 * 100),
+        vatBp,
+      });
+    }
+    if (cabinetCount > 0 && rates.furniturePerCabinet > 0) {
+      toAdd.push({
+        category: 'labor',
+        description: 'Manoperă montaj mobilă la comandă (tariful meu)',
+        unit: 'buc',
+        quantity: cabinetCount,
+        unitPriceMinor: Math.round(rates.furniturePerCabinet * 100),
+        vatBp,
+      });
+    }
+    if (rates.transportFlat > 0) {
+      toAdd.push({
+        category: 'transport',
+        description: 'Transport materiale & manipulare (tariful meu)',
+        unit: 'lot',
+        quantity: 1,
+        unitPriceMinor: Math.round(rates.transportFlat * 100),
+        vatBp,
+      });
+    }
+    if (toAdd.length === 0) return;
+
+    const err = edit('Aplicare tarife manoperă meșter', (current) => {
+      let next = current;
+      for (const item of toAdd) {
+        const added = addManualLine(next, genId, item);
+        if (!added.ok) return added;
+        next = added.value;
+      }
+      return { ok: true, value: next };
+    });
+    setError(err);
+  };
   const [viewMode, setViewMode] = useState<'estimate' | 'shopping'>('estimate');
 
   const edit = (
@@ -200,6 +305,32 @@ export function BudgetPanel({
               ))}
             </select>
           </label>
+          <Button
+            size="sm"
+            disabled={!editable}
+            onClick={applyCraftsmanLaborRates}
+            data-testid="budget-apply-rates"
+            title="Adaugă automat liniile de manoperă calculate după tarifele tale salvate"
+          >
+            + Manoperă (Tarifele Mele)
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => setRatesOpen(true)}
+            data-testid="budget-edit-rates"
+            title="Modifică tarifele tale de manoperă"
+          >
+            Tarife
+          </Button>
+          <Button
+            size="sm"
+            disabled={!result.ok}
+            onClick={exportQuotePdf}
+            data-testid="budget-export-quote-pdf"
+            title="Generează oferta generală A4 cu logo-ul firmei și grafic de șantier pe zile"
+          >
+            Ofertă PDF + Grafic Șantier
+          </Button>
           <Button
             size="sm"
             disabled={!result.ok}
@@ -774,6 +905,7 @@ export function BudgetPanel({
           onClose={() => setRemoving(null)}
         />
       ) : null}
+      {ratesOpen ? <CraftsmanRatesModal onClose={() => setRatesOpen(false)} /> : null}
     </section>
   );
 }

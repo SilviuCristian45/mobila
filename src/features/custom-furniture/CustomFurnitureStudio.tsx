@@ -17,6 +17,7 @@ import {
   applyFinish,
   autoFitPart,
   autoTrimCollisions,
+  buildWallToWallKitchen,
   clearFinish,
   computeAssemblyCutList,
   computeAssemblyDrillingMap,
@@ -118,6 +119,7 @@ export interface CustomPreviewProps {
   hoveredPartId?: string | null;
   onHoverPart?: (partId: string | null) => void;
   explodePct?: number;
+  openFrontsPct?: number;
   displayMode?: CustomDisplayMode;
   collidingPartIds?: readonly string[];
   onMovePart?: (partId: string, delta: { dx: number; dy: number; dz: number }) => void;
@@ -358,6 +360,7 @@ export function CustomFurnitureStudio({
   const [viewPreset, setViewPreset] = useState<CustomPreviewPreset>('perspective');
   const [viewNonce, setViewNonce] = useState(0);
   const [explodePct, setExplodePct] = useState(0);
+  const [openFrontsPct, setOpenFrontsPct] = useState(0);
   const [displayMode, setDisplayMode] = useState<CustomDisplayMode>('solid');
   const [activeMaterialSlot, setActiveMaterialSlot] = useState<MaterialSlotKey>('body');
   const [materialScope, setMaterialScope] = useState<'global' | 'part'>('global');
@@ -992,6 +995,7 @@ export function CustomFurnitureStudio({
           hoveredPartId,
           onHoverPart: setHoveredPartId,
           explodePct,
+          openFrontsPct,
           displayMode,
           collidingPartIds,
           onMovePart: editable
@@ -1088,6 +1092,27 @@ export function CustomFurnitureStudio({
               />
               <span className="w-7 text-right text-[10px] tabular-nums text-stone-500">
                 {explodePct}%
+              </span>
+            </label>
+
+            <span className="h-4 w-px bg-stone-200" aria-hidden="true" />
+
+            {/* Slider Deschidere uși & sertare în 3D */}
+            <label className="flex items-center gap-1.5 text-[11px] font-medium text-stone-700">
+              <span>Deschide</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={openFrontsPct}
+                onChange={(e) => setOpenFrontsPct(Number(e.target.value))}
+                aria-label="Deschidere uși și sertare în 3D"
+                data-testid="custom-open-fronts-slider"
+                className="h-1.5 w-16 cursor-pointer accent-teal-700"
+              />
+              <span className="w-7 text-right text-[10px] tabular-nums text-stone-500">
+                {openFrontsPct}%
               </span>
             </label>
 
@@ -1193,7 +1218,7 @@ export function CustomFurnitureStudio({
                 ['structure', 'Structură'],
                 ['materials', 'Materiale'],
                 ['cutlist', 'Debitare'],
-                ['atelier', 'Atelier Pro'],
+                ['atelier', 'Unelte Atelier'],
               ] as const
             ).map(([tab, label]) => (
               <button
@@ -1587,9 +1612,10 @@ export function CustomFurnitureStudio({
                   {/* Detalii Atelier Pro per placă: Aplicare ușă, Balama, Sistem sertar, Fibră continuă, Oblic, Decupaje */}
                   <div className="space-y-2 border-t border-teal-200/70 pt-2">
                     <p className="text-[10px] font-semibold tracking-wide text-teal-900 uppercase">
-                      Detalii Atelier Pro
+                      Detalii Atelier
                     </p>
-                    {selectedPart.kind.startsWith('door_') && selectedPart.kind !== 'door_sliding' ? (
+                    {selectedPart.kind.startsWith('door_') &&
+                    selectedPart.kind !== 'door_sliding' ? (
                       <div className="grid grid-cols-2 gap-1.5">
                         <SelectField<DoorOverlay>
                           label="Aplicare ușă"
@@ -2165,7 +2191,20 @@ export function CustomFurnitureStudio({
                 badge={`${cutList.sheetsNeeded} coli`}
                 defaultOpen
               >
-                <NestingDiagram nesting={cutList.nesting} />
+                <NestingDiagram
+                  nesting={cutList.nesting}
+                  onSelectPiece={(label) => {
+                    const clean = label
+                      .replace(/\s+#\d+$/, '')
+                      .replace(/\s+—.*$/, '')
+                      .trim();
+                    const found = assembly.parts.find(
+                      (p) =>
+                        p.name === clean || clean.startsWith(p.name) || p.name.startsWith(clean),
+                    );
+                    if (found) setSelectedPartId(found.id);
+                  }}
+                />
               </InspectorSection>
 
               {/* Defalcare materiale reale */}
@@ -2394,6 +2433,29 @@ export function CustomFurnitureStudio({
                 setFeedback({
                   tone: 'success',
                   text: `Șablonul special a fost încărcat (${nextAsm.parts.length} piese).`,
+                });
+              }}
+              defaultWallLengthMm={selectedWallInfo?.lengthMm ?? 3000}
+              onLoadWallKitchen={(wallLenMm) => {
+                const nextAsm = buildWallToWallKitchen(wallLenMm, 2300, assembly.defaults);
+                setMeta((prev) => ({
+                  ...prev,
+                  name: `Linie Bucătărie (${wallLenMm} mm)`,
+                }));
+                mutateAssembly(() => nextAsm);
+                setSelectedPartId(null);
+                setFeedback({
+                  tone: 'success',
+                  text: `Linia completă de bucătărie (${wallLenMm} mm, ${nextAsm.parts.length} piese, blat continuu + LED) a fost generată.`,
+                });
+              }}
+              onLoadSavedModule={(savedName, savedAsm) => {
+                setMeta((prev) => ({ ...prev, name: savedName }));
+                mutateAssembly(() => JSON.parse(JSON.stringify(savedAsm)) as CustomAssembly);
+                setSelectedPartId(null);
+                setFeedback({
+                  tone: 'success',
+                  text: `Modulul salvat „${savedName}” a fost încărcat.`,
                 });
               }}
             />

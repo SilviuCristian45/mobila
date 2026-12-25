@@ -1,17 +1,13 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import {
-  computeProjectCutList,
-  projectCutListToCsv,
-  type ProjectDocument,
-} from '@/domain';
+import { computeProjectCutList, projectCutListToCsv, type ProjectDocument } from '@/domain';
 import { downloadBlob, downloadTextFile, safeFileStem } from '@/lib/download';
 import { formatMoney } from '@/lib/format';
 import { Button } from '@/ui/Button';
 import { IconDownload } from '@/ui/icons';
 import { Modal } from '@/ui/Modal';
-import { buildCutLabelsHtml } from './cutLabels';
+import { buildCutLabelsHtml, type CutLabelPrintFormat } from './cutLabels';
 import { NestingDiagram } from './NestingDiagram';
 
 export function ProjectCutAtelierModal({
@@ -43,7 +39,7 @@ export function ProjectCutAtelierModal({
     }
   };
 
-  const handlePrintLabels = () => {
+  const handlePrintLabels = (format: CutLabelPrintFormat = 'a4') => {
     const html = buildCutLabelsHtml(
       doc.name,
       summary.panels.map((p) => ({
@@ -61,11 +57,13 @@ export function ProjectCutAtelierModal({
         grainGroup: p.grainGroup,
         edges: p.edges,
       })),
+      format,
     );
-    const win = typeof window !== 'undefined' ? window.open('', '_blank', 'noopener,noreferrer') : null;
+    const win =
+      typeof window !== 'undefined' ? window.open('', '_blank', 'noopener,noreferrer') : null;
     if (!win) {
       const stem = safeFileStem(doc.name, 'proiect');
-      downloadTextFile(`${stem}-etichete-piese.html`, html, 'text/html;charset=utf-8');
+      downloadTextFile(`${stem}-etichete-${format}.html`, html, 'text/html;charset=utf-8');
       return;
     }
     win.document.write(html);
@@ -142,10 +140,29 @@ export function ProjectCutAtelierModal({
           {/* Acțiuni export & etichete */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 bg-surface-subtle p-2.5">
             <div className="flex flex-wrap gap-1.5">
-              <Button size="xs" variant="primary" onClick={handlePrintLabels} data-testid="atelier-print-labels">
-                Printează Etichete Piese (A4)
+              <Button
+                size="xs"
+                variant="primary"
+                onClick={() => handlePrintLabels('a4')}
+                data-testid="atelier-print-labels"
+              >
+                Etichete Piese (A4)
               </Button>
-              <Button size="xs" variant="secondary" onClick={handleExportCsv} data-testid="atelier-export-csv">
+              <Button
+                size="xs"
+                variant="secondary"
+                onClick={() => handlePrintLabels('thermal')}
+                data-testid="atelier-print-labels-thermal"
+                title="Format 100×50 mm, o etichetă pe pagină, pentru imprimante termice Zebra / Brother / Xprinter"
+              >
+                Etichete Termice (100×50)
+              </Button>
+              <Button
+                size="xs"
+                variant="secondary"
+                onClick={handleExportCsv}
+                data-testid="atelier-export-csv"
+              >
                 <IconDownload size={12} />
                 Export CSV Multi-Corp
               </Button>
@@ -191,8 +208,8 @@ export function ProjectCutAtelierModal({
                       </span>
                       <span className="font-semibold text-stone-900">{c.name}</span>
                       <p className="text-[10px] text-stone-500">
-                        {c.levelName} · {c.sizeMm.widthMm}×{c.sizeMm.depthMm}×{c.sizeMm.heightMm} mm ·{' '}
-                        {c.panelCount} piese
+                        {c.levelName} · {c.sizeMm.widthMm}×{c.sizeMm.depthMm}×{c.sizeMm.heightMm} mm
+                        · {c.panelCount} piese
                       </p>
                     </div>
                     <span className="shrink-0 font-semibold tabular-nums text-stone-900">

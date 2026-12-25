@@ -18,6 +18,7 @@ import type { ProjectMeta } from '@/state/types';
 import { Button } from '@/ui/Button';
 import { ConfirmDialog } from '@/ui/ConfirmDialog';
 import { CraftsmanProfileModal } from '@/ui/CraftsmanProfileModal';
+import { CraftsmanRatesModal } from '@/ui/CraftsmanRatesModal';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { Alert, Spinner } from '@/ui/feedback';
 import { IconPlan2D, IconPlus, IconSearch, IconUpload } from '@/ui/icons';
@@ -43,6 +44,7 @@ type Dialog =
 export function Dashboard() {
   const runtime = useRuntimeState();
   const [profileOpen, setProfileOpen] = useState(false);
+  const [ratesOpen, setRatesOpen] = useState(false);
   return (
     <div className="min-h-dvh bg-canvas">
       <div className="border-b border-stone-200 bg-surface">
@@ -82,6 +84,14 @@ export function Dashboard() {
             >
               Profil Firmă
             </Button>
+            <Button
+              size="sm"
+              onClick={() => setRatesOpen(true)}
+              data-testid="open-craftsman-rates"
+              title="Configurează tarifele tale de manoperă (m², punct electric/sanitar, corp mobilă)"
+            >
+              Tarifele Mele
+            </Button>
             <SiteModeToggle />
             <ThemeToggle />
           </div>
@@ -96,6 +106,7 @@ export function Dashboard() {
         {runtime.phase === 'ready' ? <ProjectsView runtime={runtime.runtime} /> : null}
       </main>
       {profileOpen ? <CraftsmanProfileModal onClose={() => setProfileOpen(false)} /> : null}
+      {ratesOpen ? <CraftsmanRatesModal onClose={() => setRatesOpen(false)} /> : null}
     </div>
   );
 }
