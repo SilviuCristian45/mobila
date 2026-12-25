@@ -270,6 +270,40 @@ fn reveal_in_folder(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://github.com/SilviuCristian45/mobila/") {
+        return Err("URL-ul extern nu este permis.".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn()
+            .map_err(|e| format!("Nu s-a putut deschide browserul: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("Nu s-a putut deschide browserul: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("Nu s-a putut deschide browserul: {e}"))?;
+        return Ok(());
+    }
+}
+
+#[tauri::command]
 fn take_pending_open_files(state: tauri::State<'_, PendingOpenFiles>) -> Vec<String> {
     let mut guard = state.0.lock().unwrap_or_else(|e| e.into_inner());
     std::mem::take(&mut *guard)
@@ -426,6 +460,7 @@ pub fn run() {
             save_text_file,
             save_binary_file,
             reveal_in_folder,
+            open_external_url,
             take_pending_open_files,
             read_project_file,
             pick_backup_folder,

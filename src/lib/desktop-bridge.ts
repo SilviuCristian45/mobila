@@ -80,6 +80,10 @@ export function tauriRevealInFolder(path: string): Promise<void> {
   return invokeDesktop<void>('reveal_in_folder', { path });
 }
 
+export function tauriOpenExternalUrl(url: string): Promise<void> {
+  return invokeDesktop<void>('open_external_url', { url });
+}
+
 export function tauriTakePendingOpenFiles(): Promise<string[]> {
   return invokeDesktop<string[]>('take_pending_open_files');
 }

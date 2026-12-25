@@ -8,21 +8,37 @@ import type {
   CutListSummary,
   WorkshopDfmReport,
 } from '@/domain';
+import { readCraftsmanProfile, type CraftsmanProfile } from '@/lib/craftsman-profile';
 import { formatMoney } from '@/lib/format';
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** 1) Ofertă Comercială curată pentru Client (ascunde costul intern și arată doar specificațiile și prețul final). */
+/** 1) Ofertă Comercială curată pentru Client (ascunde costul intern și arată datele firmei + prețul final). */
 export function buildClientOfferHtml(
   pieceName: string,
   assembly: CustomAssembly,
   cutList: CutListSummary,
   dfm: WorkshopDfmReport,
   currency = 'RON',
+  profileOverride?: CraftsmanProfile,
 ): string {
+  const profile = profileOverride ?? readCraftsmanProfile();
   const today = new Date().toISOString().slice(0, 10);
   const { widthMm, depthMm, heightMm } = assembly.size;
+  const contactParts = [
+    profile.craftsmanName,
+    profile.cui ? `CUI: ${profile.cui}` : '',
+    profile.phone ? `Tel: ${profile.phone}` : '',
+    profile.email,
+    profile.city,
+  ].filter(Boolean);
+  const vatLabel = profile.vatPayer
+    ? `Include TVA ${profile.vatPercent}%`
+    : 'Neplătitor de TVA (preț final)';
+  const logoHtml = profile.logoDataUrl
+    ? `<img src="${esc(profile.logoDataUrl)}" alt="" style="max-height:48px;max-width:120px;object-fit:contain;margin-right:12px;" />`
+    : '';
   const matRows = cutList.byMaterial
     .map(
       (m) =>
@@ -61,13 +77,16 @@ export function buildClientOfferHtml(
 </head>
 <body>
   <div class="header">
-    <div>
-      <div class="brand">RoomCraft Atelier — Mobilier la Comandă</div>
-      <div>Ofertă comercială personalizată</div>
+    <div style="display:flex;align-items:center;">
+      ${logoHtml}
+      <div>
+        <div class="brand">${esc(profile.companyName)}</div>
+        <div>Ofertă comercială personalizată${contactParts.length > 0 ? ` · ${esc(contactParts.join(' · '))}` : ''}</div>
+      </div>
     </div>
     <div class="meta">
       <div>Data ofertei: <strong>${esc(today)}</strong></div>
-      <div>Valabilitate: 15 zile calendaristice</div>
+      <div>Valabilitate: ${profile.offerValidityDays} zile calendaristice</div>
     </div>
   </div>
 
@@ -99,13 +118,13 @@ export function buildClientOfferHtml(
   <div class="price-box">
     <div>
       <div style="font-weight:700;font-size:14px;">Preț total execuție, materiale, feronerie &amp; montaj</div>
-      <div style="font-size:11px;color:#44403c;">Include debitare CNC, căntuire ABS, prelucrare și asamblare</div>
+      <div style="font-size:11px;color:#44403c;">Include debitare CNC, căntuire ABS, prelucrare și asamblare · ${esc(vatLabel)}</div>
     </div>
     <div class="total">${esc(formatMoney(cutList.clientQuote.clientTotalMinor, currency))}</div>
   </div>
 
   <p class="note">
-    Notă: Dimensiunile finale se confirmă după măsurătoarea de releveu la fața locului. Termen estimat de execuție: 15–25 zile lucrătoare de la confirmarea comenzii și avans.
+    Notă: ${esc(profile.footerNote)} Termen estimat de execuție: ${esc(profile.executionTerms)}.
   </p>
   <script>window.onload = function () { window.print(); };</script>
 </body>
@@ -194,7 +213,10 @@ export function buildDrillingSheetHtml(pieceName: string, map: AssemblyDrillingM
     .filter((p) => p.holes.length > 0 || p.grooves.length > 0 || p.cutouts.length > 0)
     .map((p) => {
       const svgW = 360;
-      const scale = Math.min((svgW - 24) / Math.max(100, p.lengthMm), 150 / Math.max(100, p.widthMm));
+      const scale = Math.min(
+        (svgW - 24) / Math.max(100, p.lengthMm),
+        150 / Math.max(100, p.widthMm),
+      );
       const rw = Math.round(p.lengthMm * scale);
       const rh = Math.round(p.widthMm * scale);
       const holesSvg = p.holes
@@ -202,7 +224,8 @@ export function buildDrillingSheetHtml(pieceName: string, map: AssemblyDrillingM
           const cx = (12 + h.xMm * scale).toFixed(1);
           const cy = (12 + h.yMm * scale).toFixed(1);
           const r = Math.max(2.5, (h.diameterMm / 2) * scale).toFixed(1);
-          const col = h.kind === 'hinge_cup' ? '#dc2626' : h.face === 'face' ? '#0f766e' : '#2563eb';
+          const col =
+            h.kind === 'hinge_cup' ? '#dc2626' : h.face === 'face' ? '#0f766e' : '#2563eb';
           return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${col}" stroke-width="1.3"/>`;
         })
         .join('');
@@ -260,6 +283,65 @@ export function buildDrillingSheetHtml(pieceName: string, map: AssemblyDrillingM
   <div class="meta">Total găuri: ${map.totalHoles} · Canale: ${map.totalGrooves} · Decupaje: ${map.totalCutouts} · Origine (0,0) = colț stânga-jos placă</div>
   ${blocks || '<p>Nu există operații de găurire pentru acest corp.</p>'}
   <script>window.onload = function () { window.print(); };</script>
+</body>
+</html>`;
+}
+
+/** 4) Prezentare interactivă Read-Only HTML pentru Client (deschidere pe telefon/laptop fără acces la editare). */
+export function buildClientReadOnlyHtml(
+  pieceName: string,
+  assembly: CustomAssembly,
+  cutList: CutListSummary,
+  dfm: WorkshopDfmReport,
+  currency = 'RON',
+): string {
+  const matPills = cutList.byMaterial
+    .map(
+      (m) =>
+        `<div class="pill"><strong>${esc(m.materialName)}</strong><span>${esc(m.familyLabel)} · ${m.thicknessMm} mm</span></div>`,
+    )
+    .join('');
+  const hwItems = cutList.hardware
+    .map((h) => `<li>${esc(h.name)} — <strong>${h.qty} ${esc(h.unit)}</strong></li>`)
+    .join('');
+
+  return `<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Prezentare Client — ${esc(pieceName)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; margin: 0; background: #f5f5f4; color: #1c1917; padding: 16px; }
+    .wrap { max-width: 680px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 20px; box-shadow: 0 8px 30px rgba(0,0,0,.06); }
+    .tag { display: inline-block; background: #ccfbf1; color: #0f766e; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 99px; text-transform: uppercase; }
+    h1 { margin: 8px 0 4px; font-size: 22px; }
+    .dims { color: #57534e; font-size: 13px; margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 12px 0; }
+    .pill { border: 1px solid #e7e5e4; border-radius: 10px; padding: 10px; background: #fafaf9; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+    .pill span { color: #57534e; font-size: 11px; }
+    h2 { font-size: 13px; text-transform: uppercase; color: #0f766e; margin: 18px 0 8px; }
+    ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+    .price { margin-top: 18px; padding: 14px; border-radius: 12px; background: #0f766e; color: #fff; display: flex; justify-content: space-between; align-items: center; }
+    .price strong { font-size: 20px; }
+    .btn { margin-top: 14px; width: 100%; border: 0; border-radius: 10px; padding: 12px; font-size: 14px; font-weight: 700; cursor: pointer; background: #1c1917; color: #fff; }
+    .ok { background: #059669; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <span class="tag">Prezentare Read-Only Client</span>
+    <h1>${esc(pieceName)}</h1>
+    <div class="dims">Dimensiuni: <strong>${assembly.size.widthMm} × ${assembly.size.depthMm} × ${assembly.size.heightMm} mm</strong> · Greutate estimată: ${dfm.totalWeightKg} kg</div>
+    <h2>Materiale &amp; Decoruri Alese</h2>
+    <div class="grid">${matPills}</div>
+    <h2>Feronerie &amp; Dotări</h2>
+    <ul>${hwItems}</ul>
+    ${dfm.led.channelCount > 0 ? `<h2>Iluminare LED</h2><p style="font-size:13px">${dfm.led.totalStripMl} ml bandă LED + profil aluminiu · Sursă ${dfm.led.recommendedPsuWatts} W</p>` : ''}
+    <div class="price"><span>Valoare totală ofertată</span><strong>${esc(formatMoney(cutList.clientQuote.clientTotalMinor, currency))}</strong></div>
+    <button id="approve" class="btn" onclick="this.classList.add('ok');this.textContent='✓ Specificații aprobate de client ('+new Date().toLocaleDateString('ro-RO')+')';">Aprobă culorile și specificațiile</button>
+  </div>
 </body>
 </html>`;
 }

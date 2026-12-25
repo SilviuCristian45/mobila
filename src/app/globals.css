@@ -123,3 +123,34 @@
     stroke-width: 3px;
   }
 }
+
+/* Mod Șantier (contrast ridicat + ținte tactile mai mari pentru lumină puternică / laptop / tabletă) */
+:root[data-site-mode='on'] {
+  font-size: 108%;
+  --color-stone-200: #9ca3af;
+  --color-stone-300: #6b7280;
+  --color-stone-500: #374151;
+  --color-stone-600: #1f2937;
+}
+
+:root[data-site-mode='on'][data-theme='dark'] {
+  --color-canvas: #000000;
+  --color-surface: #141414;
+  --color-surface-subtle: #1f1f1f;
+  --color-stone-200: #6b7280;
+  --color-stone-300: #9ca3af;
+  --color-stone-500: #e5e7eb;
+  --color-stone-600: #f3f4f6;
+}
+
+:root[data-site-mode='on'] button,
+:root[data-site-mode='on'] select,
+:root[data-site-mode='on'] input:not([type='checkbox']):not([type='radio']) {
+  min-height: 2.35rem;
+  border-width: 2px;
+}
+
+:root[data-site-mode='on'] :focus-visible {
+  outline-width: 3px !important;
+  outline-offset: 2px !important;
+}

@@ -17,10 +17,12 @@ import { readTextFile } from '@/lib/readFile';
 import type { ProjectMeta } from '@/state/types';
 import { Button } from '@/ui/Button';
 import { ConfirmDialog } from '@/ui/ConfirmDialog';
+import { CraftsmanProfileModal } from '@/ui/CraftsmanProfileModal';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { Alert, Spinner } from '@/ui/feedback';
 import { IconPlan2D, IconPlus, IconSearch, IconUpload } from '@/ui/icons';
 import { NameDialog } from '@/ui/NameDialog';
+import { SiteModeToggle } from '@/ui/SiteModeToggle';
 import { ThemeToggle } from '@/ui/ThemeToggle';
 import { BackupSyncModal } from './BackupSyncModal';
 import { ProjectCard } from './ProjectCard';
@@ -40,6 +42,7 @@ type Dialog =
 
 export function Dashboard() {
   const runtime = useRuntimeState();
+  const [profileOpen, setProfileOpen] = useState(false);
   return (
     <div className="min-h-dvh bg-canvas">
       <div className="border-b border-stone-200 bg-surface">
@@ -70,7 +73,18 @@ export function Dashboard() {
               </p>
             </div>
           </div>
-          <ThemeToggle />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              onClick={() => setProfileOpen(true)}
+              data-testid="open-craftsman-profile"
+              title="Configurează numele firmei, logo-ul, CUI și datele de contact pentru oferte PDF"
+            >
+              Profil Firmă
+            </Button>
+            <SiteModeToggle />
+            <ThemeToggle />
+          </div>
         </header>
       </div>
 
@@ -81,6 +95,7 @@ export function Dashboard() {
         {runtime.phase === 'unavailable' ? <UnavailableNotice failure={runtime.failure} /> : null}
         {runtime.phase === 'ready' ? <ProjectsView runtime={runtime.runtime} /> : null}
       </main>
+      {profileOpen ? <CraftsmanProfileModal onClose={() => setProfileOpen(false)} /> : null}
     </div>
   );
 }

@@ -19,6 +19,7 @@ import {
   IconUndo,
 } from '@/ui/icons';
 import { NameDialog } from '@/ui/NameDialog';
+import { SiteModeToggle } from '@/ui/SiteModeToggle';
 import { ThemeToggle } from '@/ui/ThemeToggle';
 import { AutosaveControl } from './AutosaveControl';
 import { BackupReminder } from './BackupReminder';
@@ -236,6 +237,7 @@ export function SessionView({
               <span className="hidden 2xl:inline">Exportă copie</span>
             </Button>
           </div>
+          <SiteModeToggle compact />
           <ThemeToggle compact />
         </div>
       </header>
