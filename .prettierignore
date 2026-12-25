@@ -11,3 +11,4 @@ playwright-report
 next-env.d.ts
 tests/fixtures
 e2e-storage/harness-dist
+src-tauri

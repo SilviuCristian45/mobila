@@ -46,6 +46,7 @@
     "out",
     "out-base",
     ".next",
-    "e2e-storage/harness-dist"
+    "e2e-storage/harness-dist",
+    "src-tauri"
   ]
 }

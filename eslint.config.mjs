@@ -102,5 +102,6 @@ export default defineConfig([
     'next-env.d.ts',
     'playwright-report/**',
     'test-results/**',
+    'src-tauri/**',
   ]),
 ]);

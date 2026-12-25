@@ -7,14 +7,17 @@
  * Actualizează sincronizat:
  *   1. package.json ("version")
  *   2. src/lib/app-info.ts (fallback-ul APP_VERSION)
- *   3. CHANGELOG.md (inserează secțiunea nouă sub ## [Unreleased])
+ *   3. src-tauri/tauri.conf.json & src-tauri/Cargo.toml (dacă există)
+ *   4. CHANGELOG.md (inserează secțiunea nouă sub ## [Unreleased])
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const PKG_PATH = resolve(ROOT, 'package.json');
 const APP_INFO_PATH = resolve(ROOT, 'src/lib/app-info.ts');
+const TAURI_CONF_PATH = resolve(ROOT, 'src-tauri/tauri.conf.json');
+const CARGO_TOML_PATH = resolve(ROOT, 'src-tauri/Cargo.toml');
 const CHANGELOG_PATH = resolve(ROOT, 'CHANGELOG.md');
 
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
@@ -58,10 +61,7 @@ if (nextVersion === pkg.version) {
 }
 
 const today = new Date().toISOString().slice(0, 10);
-const nextPkgRaw = pkgRaw.replace(
-  /("version"\s*:\s*")\d+\.\d+\.\d+(")/,
-  `$1${nextVersion}$2`,
-);
+const nextPkgRaw = pkgRaw.replace(/("version"\s*:\s*")\d+\.\d+\.\d+(")/, `$1${nextVersion}$2`);
 
 const appInfoRaw = readFileSync(APP_INFO_PATH, 'utf8');
 const nextAppInfoRaw = appInfoRaw.replace(
@@ -92,7 +92,26 @@ if (!dryRun) {
   writeFileSync(PKG_PATH, nextPkgRaw, 'utf8');
   writeFileSync(APP_INFO_PATH, nextAppInfoRaw, 'utf8');
   writeFileSync(CHANGELOG_PATH, nextChangelogRaw, 'utf8');
-  console.log('\nFișiere actualizate: package.json, src/lib/app-info.ts, CHANGELOG.md');
+  const updated = ['package.json', 'src/lib/app-info.ts', 'CHANGELOG.md'];
+  if (existsSync(TAURI_CONF_PATH)) {
+    const raw = readFileSync(TAURI_CONF_PATH, 'utf8');
+    writeFileSync(
+      TAURI_CONF_PATH,
+      raw.replace(/("version"\s*:\s*")\d+\.\d+\.\d+(")/, `$1${nextVersion}$2`),
+      'utf8',
+    );
+    updated.push('src-tauri/tauri.conf.json');
+  }
+  if (existsSync(CARGO_TOML_PATH)) {
+    const raw = readFileSync(CARGO_TOML_PATH, 'utf8');
+    writeFileSync(
+      CARGO_TOML_PATH,
+      raw.replace(/(^version\s*=\s*")\d+\.\d+\.\d+(")/m, `$1${nextVersion}$2`),
+      'utf8',
+    );
+    updated.push('src-tauri/Cargo.toml');
+  }
+  console.log(`\nFișiere actualizate: ${updated.join(', ')}`);
   console.log('Pași recomandați pentru release:');
   console.log(`  1. Completează notele din CHANGELOG.md și RELEASE_NOTES (src/lib/app-info.ts)`);
   console.log(`  2. git commit -am "release: v${nextVersion}"`);

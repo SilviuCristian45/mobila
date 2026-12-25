@@ -101,7 +101,7 @@ module.exports = {
     doNotFollow: { path: 'node_modules' },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: 'tsconfig.json' },
-    exclude: { path: '(^|/)(spikes|out|out-base|\\.next)(/|$)' },
+    exclude: { path: '(^|/)(spikes|out|out-base|\\.next|src-tauri)(/|$)' },
     enhancedResolveOptions: {
       exportsFields: ['exports'],
       conditionNames: ['import', 'require', 'node', 'default'],

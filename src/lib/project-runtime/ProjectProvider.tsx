@@ -1,6 +1,15 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { editorHref } from '@/lib/asset';
+import {
+  isTauriDesktop,
+  subscribeDesktopSaved,
+  tauriReadProjectFile,
+  tauriRevealInFolder,
+  tauriTakePendingOpenFiles,
+  type DesktopSavedEvent,
+} from '@/lib/desktop-bridge';
 import type { StorageFailure } from '@/persistence/types';
 import {
   createBrowserRuntime,
@@ -56,7 +65,118 @@ export function ProjectProvider({ children, createRuntime = defaultCreate }: Pro
     };
   }, [createRuntime]);
 
-  return <RuntimeContext.Provider value={state}>{children}</RuntimeContext.Provider>;
+  return (
+    <RuntimeContext.Provider value={state}>
+      {children}
+      <DesktopIntegrations runtime={state.phase === 'ready' ? state.runtime : null} />
+    </RuntimeContext.Provider>
+  );
+}
+
+/**
+ * Integrări desktop Tauri (zero cost în browser):
+ * 1. Toast „Salvat” cu buton „Deschide în folder” (Explorer / Finder) după orice export.
+ * 2. Deschidere automată a fișierelor `.roomcraft.json` lansate cu dublu-clic din Explorer / Finder.
+ */
+function DesktopIntegrations({ runtime }: { runtime: ProjectRuntime | null }) {
+  const [savedToast, setSavedToast] = useState<DesktopSavedEvent | null>(null);
+  const openingRef = useRef(false);
+
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsub = subscribeDesktopSaved((info) => {
+      setSavedToast(info);
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => setSavedToast(null), 8000);
+    });
+    return () => {
+      unsub();
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!runtime || !isTauriDesktop()) return;
+    const activeRuntime = runtime;
+    let cancelled = false;
+
+    async function drainPendingFiles() {
+      if (openingRef.current || cancelled) return;
+      openingRef.current = true;
+      try {
+        const paths = await tauriTakePendingOpenFiles();
+        let lastOpenedId: string | null = null;
+        for (const p of paths) {
+          if (cancelled) break;
+          try {
+            const file = await tauriReadProjectFile(p);
+            const imported = await activeRuntime.manager.importFile(file.content);
+            if (imported.ok) {
+              lastOpenedId = imported.value.id;
+            }
+          } catch {
+            // ignoră fișierele invalide sau inaccesibile
+          }
+        }
+        if (lastOpenedId && !cancelled) {
+          void activeRuntime.requestPersistence();
+          activeRuntime.navigate(editorHref(lastOpenedId));
+        }
+      } catch {
+        // ignoră dacă backend-ul nu răspunde
+      } finally {
+        openingRef.current = false;
+      }
+    }
+
+    void drainPendingFiles();
+    const onFocus = () => void drainPendingFiles();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [runtime]);
+
+  if (!savedToast) return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="desktop-saved-toast"
+      className="fixed right-4 bottom-4 z-50 flex max-w-md items-center gap-3 rounded-xl border border-teal-700/25 bg-surface px-3.5 py-2.5 text-xs text-stone-800 shadow-lg"
+    >
+      <span
+        aria-hidden="true"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-800"
+      >
+        ✓
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-semibold text-stone-900">Salvat: {savedToast.fileName}</p>
+        <p className="truncate text-[11px] text-stone-500" title={savedToast.path}>
+          {savedToast.path}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={() => void tauriRevealInFolder(savedToast.path).catch(() => {})}
+        className="shrink-0 rounded-lg border border-teal-700/30 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-900 transition-colors hover:bg-teal-100"
+      >
+        Deschide în folder
+      </button>
+      <button
+        type="button"
+        aria-label="Închide notificarea"
+        onClick={() => setSavedToast(null)}
+        className="shrink-0 rounded-md px-1.5 py-0.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+      >
+        ✕
+      </button>
+    </div>
+  );
 }
 
 export function useRuntimeState(): RuntimeState {

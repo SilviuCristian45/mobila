@@ -34,8 +34,19 @@ Proiectul folosește **Semantic Versioning 2.0.0** (`MAJOR.MINOR.PATCH`), cu `pa
 | `pnpm e2e:storage`                  | construiește harness-ul și rulează testele de persistență în Chromium/Firefox/WebKit (IndexedDB și Web Locks reale) |
 | `pnpm verify`                       | format + lint + tipuri + depcruise + licențe + teste + build                                                        |
 | `pnpm verify:e2e`                   | build + E2E la rădăcină și cu `basePath`                                                                            |
+| `pnpm desktop:dev`                  | pornește aplicația desktop nativă (Tauri v2 / Rust) în mod dezvoltare                                               |
+| `pnpm desktop:build`                | construiește binarul desktop și instalerele native (Windows `.msi`/`.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb`)  |
+| `pnpm desktop:icons`                | regenerează iconițele cross-platform (`src-tauri/icons/`) din `public/icon-512.png`                                 |
 
 La prima rulare E2E: `pnpm exec playwright install chromium firefox webkit`.
+
+## Aplicație Desktop (Windows, macOS, Linux — Tauri v2 / Rust)
+
+RoomCraft include un wrapper desktop nativ și ultra-lightweight bazat pe **Tauri v2 (Rust)** în `src-tauri/`, care împachetează exportul static `out/` în WebView-ul nativ al sistemului de operare (WebView2 pe Windows, WKWebView pe macOS, WebKitGTK pe Linux), fără Chromium duplicat.
+
+- **Cerințe locale pentru compilare desktop**: Rust (`rustup`, stabil) + C++ Build Tools (Windows), Xcode Command Line Tools (macOS) sau `libwebkit2gtk-4.1-dev` (Linux).
+- **Integrare nativă**: dialoguri native de salvare pentru toate exporturile (`.roomcraft.json`, `.xlsx`, `.csv`, `.svg`, `.png`, `.glb`, `.obj`, `.stl`) și acces nativ la folderul local de backup prin comenzi Rust (`src-tauri/src/lib.rs` + `src/lib/desktop-bridge.ts`).
+- **Build automat cross-platform**: workflow-ul [`.github/workflows/desktop-release.yml`](./.github/workflows/desktop-release.yml) compilează pachetele pentru Windows, macOS (Apple Silicon & Intel) și Linux la fiecare tag `v*` sau rulare manuală.
 
 ## Versiuni
 
