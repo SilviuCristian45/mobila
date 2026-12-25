@@ -2,11 +2,14 @@
 
 import { useState } from 'react';
 import {
+  clearRoomExteriorWindows,
   moveNode,
   rectInteriorSize,
   resizeRectInterior,
   roomsUsingWall,
   rotateRoom,
+  scaleRoomToSize,
+  setRoomOpenBalcony,
   updateOpening,
   updatePlanSettings,
   updateRoom,
@@ -591,10 +594,51 @@ function RoomPanel({
             />
           </div>
         ) : (
-          <p className="text-xs text-stone-600" data-testid="room-not-rect">
-            Dimensiunile numerice se pot edita doar la camerele dreptunghiulare. Aici muți nodurile
-            pereților ({formatLength(interior?.edges[0]?.lengthMm ?? 0, unit)} prima latură).
-          </p>
+          (() => {
+            const pts = room.nodeLoop
+              .map((nid) => doc.nodes[nid])
+              .filter((n): n is NonNullable<typeof n> => !!n);
+            const curW =
+              pts.length >= 3
+                ? Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x))
+                : 0;
+            const curD =
+              pts.length >= 3
+                ? Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y))
+                : 0;
+            return (
+              <div className="space-y-2">
+                {curW > 0 && curD > 0 ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <NumberField
+                      label="Lățime totală"
+                      unit="mm"
+                      value={curW}
+                      disabled={!editable}
+                      onCommit={(v) =>
+                        run('Redimensionează camera', (d) => scaleRoomToSize(d, id, v, curD))
+                      }
+                      testId="room-poly-width"
+                    />
+                    <NumberField
+                      label="Adâncime totală"
+                      unit="mm"
+                      value={curD}
+                      disabled={!editable}
+                      onCommit={(v) =>
+                        run('Redimensionează camera', (d) => scaleRoomToSize(d, id, curW, v))
+                      }
+                      testId="room-poly-depth"
+                    />
+                  </div>
+                ) : null}
+                <p className="text-[11px] text-stone-500" data-testid="room-not-rect">
+                  Poți redimensiona proporțional mai sus sau muta nodurile pereților (
+                  {formatLength(interior?.edges[0]?.lengthMm ?? 0, unit)} prima latură).
+                </p>
+              </div>
+            );
+          })()
         )}
         <div className="grid grid-cols-2 gap-1.5">
           <Button
@@ -626,21 +670,55 @@ function RoomPanel({
       </InspectorSection>
 
       {onGlazeRoom ? (
-        <InspectorSection title="Geamuri balcon">
+        <InspectorSection title="Balcon & Geamuri">
+          <div className="grid grid-cols-2 gap-1.5">
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={!editable}
+              data-testid="room-glaze-balcony"
+              title="Ridică pereții exteriori și montează ferestre panoramice potrivite pe toți pereții liberi"
+              onClick={() => {
+                const err = onGlazeRoom(id);
+                setRotateError(err ?? null);
+              }}
+            >
+              Închis (+ geamuri)
+            </Button>
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={!editable}
+              data-testid="room-open-balcony"
+              title="Transformă în balcon deschis: coboară pereții exteriori la 105 cm (balustradă) și elimină geamurile"
+              onClick={() => {
+                const err = run('Balcon deschis (balustradă)', (d) => setRoomOpenBalcony(d, id));
+                setRotateError(err ?? null);
+              }}
+            >
+              Deschis (balustradă)
+            </Button>
+          </div>
           <Button
-            size="sm"
-            variant="secondary"
+            size="xs"
+            variant="ghost"
             className="w-full"
             disabled={!editable}
-            data-testid="room-glaze-balcony"
-            title="Pune automat ferestre panoramice potrivite pe toți pereții exteriori liberi (inclusiv pe segmente scurte de balcon rotund)"
+            data-testid="room-clear-windows"
+            title="Șterge toate geamurile de pe pereții exteriori (pereții rămân întregi, apoi poți adăuga geamuri individual)"
             onClick={() => {
-              const err = onGlazeRoom(id);
+              const err = run('Șterge geamurile camerei', (d) => {
+                const r = clearRoomExteriorWindows(d, id);
+                return r.ok ? { ok: true, value: r.value.doc } : r;
+              });
               setRotateError(err ?? null);
             }}
           >
-            + Închide cu geamuri (Balcon)
+            Șterge toate geamurile
           </Button>
+          <p className="text-[10px] leading-snug text-stone-500">
+            Pentru un singur geam: clic pe geam → Șterge, sau clic pe perete → + Fereastră.
+          </p>
         </InspectorSection>
       ) : null}
 

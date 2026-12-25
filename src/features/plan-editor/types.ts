@@ -60,7 +60,9 @@ export interface RoomPreset {
   /** Colțul de nord-est tăiat al unei camere în L (în orientarea de bază), altfel `undefined` = dreptunghi. */
   notch?: { widthMm: number; depthMm: number };
   /** Balcon semirotund (arc poligonal cu geamuri panoramice montate automat pe arc). */
-  curvedBalcony?: { arcSegments: number; withWindows?: boolean };
+  curvedBalcony?: { arcSegments: number; withWindows?: boolean; openBalcony?: boolean };
+  /** Balcon dreptunghiular (închis cu geamuri pe 3 laturi sau deschis cu balustradă). */
+  rectBalcony?: { openBalcony?: boolean };
   /** Câte sferturi de cerc (orare) e rotit un L sau balcon rotund față de orientarea de bază (0–3). */
   turns?: number;
   /** Dimensiunile casetei în orientarea de bază (păstrate la rotire). */

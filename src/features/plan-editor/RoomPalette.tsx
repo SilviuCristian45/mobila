@@ -25,6 +25,25 @@ function PresetSketch({ preset, exterior }: { preset: RoomPreset; exterior: bool
       </svg>
     );
   }
+  if (preset.rectBalcony) {
+    return (
+      <svg viewBox="0 0 40 28" className="h-7 w-10 shrink-0" aria-hidden="true">
+        <rect
+          x="5"
+          y="7"
+          width="30"
+          height="14"
+          rx="1.5"
+          className={`${fill} ${stroke}`}
+          strokeWidth="1.6"
+          strokeDasharray={preset.rectBalcony.openBalcony ? '3 2' : undefined}
+        />
+        {!preset.rectBalcony.openBalcony ? (
+          <line x1="8" y1="21" x2="32" y2="21" className="stroke-sky-600" strokeWidth="2.2" />
+        ) : null}
+      </svg>
+    );
+  }
   if (preset.notch) {
     return (
       <svg viewBox="0 0 40 28" className="h-7 w-10 shrink-0" aria-hidden="true">

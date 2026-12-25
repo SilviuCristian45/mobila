@@ -27,10 +27,17 @@ export {
   type DetectedRoomEnclosure,
 } from './detectRooms';
 export {
+  OPEN_BALCONY_RAILING_MM,
   addCurvedBalcony,
+  addRectBalcony,
+  clearRoomExteriorWindows,
   glazeRoomExteriorWalls,
+  scaleRoomToSize,
+  setRoomEnclosedBalcony,
+  setRoomOpenBalcony,
   type GlazeBalconyOptions,
   type NewCurvedBalconyInput,
+  type NewRectBalconyInput,
 } from './balcony';
 import type { IdGenerator, NewRectRoom } from './types';
 

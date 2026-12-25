@@ -3,6 +3,7 @@
 import {
   addCurvedBalcony,
   addPolyRoomShared,
+  addRectBalcony,
   addRectRoomShared,
   type ProjectDocument,
   type Pt,
@@ -120,6 +121,24 @@ export function buildRoom(
         depthMm: base.depthMm,
         arcSegments: preset.curvedBalcony.arcSegments,
         withWindows: preset.curvedBalcony.withWindows,
+        openBalcony: preset.curvedBalcony.openBalcony,
+        turns: preset.turns,
+        name,
+        levelId,
+      },
+      genId,
+    );
+  }
+  if (preset.rectBalcony) {
+    const base = preset.base ?? { widthMm: preset.widthMm, depthMm: preset.depthMm };
+    return addRectBalcony(
+      doc,
+      {
+        x: anchor.x,
+        y: anchor.y,
+        widthMm: base.widthMm,
+        depthMm: base.depthMm,
+        openBalcony: preset.rectBalcony.openBalcony,
         turns: preset.turns,
         name,
         levelId,

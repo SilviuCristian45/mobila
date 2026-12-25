@@ -34,6 +34,22 @@ export const ROOM_PRESETS: readonly RoomPreset[] = [
     depthMm: 1500,
     curvedBalcony: { arcSegments: 5, withWindows: true },
   },
+  {
+    id: 'rect-balcony',
+    label: 'Balcon închis',
+    type: 'other',
+    widthMm: 3200,
+    depthMm: 1200,
+    rectBalcony: { openBalcony: false },
+  },
+  {
+    id: 'open-balcony',
+    label: 'Balcon deschis',
+    type: 'other',
+    widthMm: 3200,
+    depthMm: 1200,
+    rectBalcony: { openBalcony: true },
+  },
 ];
 
 /** Zone exterioare predefinite (dimensiuni în mm): teren, fundație, parcare, garaj, hală, terasă. */
@@ -105,7 +121,12 @@ export function orient(p: RoomPreset, turns: number): RoomPreset {
       depthMm: Math.max(...pts.map((q) => q.y)),
     };
   }
-  if (!p.notch) return k % 2 === 1 ? { ...p, widthMm: p.depthMm, depthMm: p.widthMm } : p;
+  if (!p.notch) {
+    const base = p.base ?? { widthMm: p.widthMm, depthMm: p.depthMm };
+    return k % 2 === 1
+      ? { ...p, turns: k, base, widthMm: base.depthMm, depthMm: base.widthMm }
+      : { ...p, turns: k, base, widthMm: base.widthMm, depthMm: base.depthMm };
+  }
   const base = p.base ?? { widthMm: p.widthMm, depthMm: p.depthMm };
   const pts = turn(lPolygon(base.widthMm, base.depthMm, p.notch.widthMm, p.notch.depthMm), k);
   return {

@@ -15,7 +15,7 @@ import {
   declareRoomFromLoop,
   detectUndeclaredRooms,
   footprintOfObject,
-  glazeRoomExteriorWalls,
+  setRoomEnclosedBalcony,
   moveNode,
   moveObjects,
   moveRoom,
@@ -498,7 +498,7 @@ export function PlanEditor({
     (roomId: string): string | null => {
       let count = 0;
       const err = run('Închide balcon cu geamuri', (d) => {
-        const r = glazeRoomExteriorWalls(d, roomId, genId);
+        const r = setRoomEnclosedBalcony(d, roomId, genId);
         if (!r.ok) return r;
         count = r.value.addedCount;
         return { ok: true, value: r.value.doc };
@@ -506,7 +506,7 @@ export function PlanEditor({
       if (!err && count > 0) {
         setNotice({
           tone: 'info',
-          text: `Am montat automat ${count} ${count === 1 ? 'fereastră' : 'ferestre'} potrivite pe pereții exteriori.`,
+          text: `Balcon închis: am montat automat ${count} ${count === 1 ? 'fereastră' : 'ferestre'} potrivite pe pereții exteriori.`,
         });
       }
       return err;

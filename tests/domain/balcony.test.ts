@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  OPEN_BALCONY_RAILING_MM,
   addCurvedBalcony,
   addOpening,
+  addRectBalcony,
   addWall,
   analyzeGeometry,
+  clearRoomExteriorWindows,
   createEmptyProject,
   declareRoomFromLoop,
   detectUndeclaredRooms,
   glazeRoomExteriorWalls,
+  scaleRoomToSize,
+  setRoomEnclosedBalcony,
+  setRoomOpenBalcony,
 } from '@/domain';
 
 function makeGen() {
@@ -87,5 +93,66 @@ describe('balcon rotund & ferestre auto-fit pe segmente scurte', () => {
 
     expect(glazed.value.addedCount).toBeGreaterThanOrEqual(6);
     expect(analyzeGeometry(glazed.value.doc).issues).toHaveLength(0);
+  });
+
+  it('redimensionează un balcon rotund împreună cu ferestrele și suportă comutarea Deschis ↔ Închis + Balcon dreptunghiular', () => {
+    const gen = makeGen();
+    const doc = createEmptyProject('p4', 'Balcon Complet', '2026-01-01T00:00:00Z');
+    const curved = addCurvedBalcony(
+      doc,
+      { x: 0, y: 0, widthMm: 3200, depthMm: 1500, arcSegments: 5, withWindows: true },
+      gen,
+    );
+    expect(curved.ok).toBe(true);
+    if (!curved.ok) return;
+
+    // 1. Redimensionare numerică 4000 × 1800 mm
+    const scaled = scaleRoomToSize(curved.value.doc, curved.value.roomId, 4000, 1800);
+    expect(scaled.ok).toBe(true);
+    if (!scaled.ok) return;
+    expect(analyzeGeometry(scaled.value).issues).toHaveLength(0);
+
+    // 2. Comutare în balcon deschis (balustradă 1050 mm, 0 ferestre)
+    const opened = setRoomOpenBalcony(scaled.value, curved.value.roomId);
+    expect(opened.ok).toBe(true);
+    if (!opened.ok) return;
+    expect(Object.keys(opened.value.openings)).toHaveLength(0);
+    expect(
+      Object.values(opened.value.walls).every((w) => w.heightMm === OPEN_BALCONY_RAILING_MM),
+    ).toBe(true);
+
+    // 3. Re-închidere cu geamuri (ridică pereții + pune ferestre la loc)
+    const enclosed = setRoomEnclosedBalcony(opened.value, curved.value.roomId, gen);
+    expect(enclosed.ok).toBe(true);
+    if (!enclosed.ok) return;
+    expect(enclosed.value.addedCount).toBeGreaterThanOrEqual(5);
+
+    // 4. Șterge toate geamurile (pereții rămân înalți)
+    const cleared = clearRoomExteriorWindows(enclosed.value.doc, curved.value.roomId);
+    expect(cleared.ok).toBe(true);
+    if (!cleared.ok) return;
+    expect(Object.keys(cleared.value.doc.openings)).toHaveLength(0);
+
+    // 5. Balcon dreptunghiular deschis & închis
+    const rectClosed = addRectBalcony(
+      doc,
+      { x: 0, y: 0, widthMm: 3200, depthMm: 1200, openBalcony: false },
+      gen,
+    );
+    expect(rectClosed.ok).toBe(true);
+    if (rectClosed.ok) {
+      expect(Object.keys(rectClosed.value.doc.openings)).toHaveLength(3);
+      expect(analyzeGeometry(rectClosed.value.doc).issues).toHaveLength(0);
+    }
+    const rectOpen = addRectBalcony(
+      doc,
+      { x: 0, y: 0, widthMm: 3200, depthMm: 1200, openBalcony: true },
+      gen,
+    );
+    expect(rectOpen.ok).toBe(true);
+    if (rectOpen.ok) {
+      expect(Object.keys(rectOpen.value.doc.openings)).toHaveLength(0);
+      expect(analyzeGeometry(rectOpen.value.doc).issues).toHaveLength(0);
+    }
   });
 });
