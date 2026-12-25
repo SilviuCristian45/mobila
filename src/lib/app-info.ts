@@ -5,7 +5,7 @@ export const APP_TAGLINE =
   'Studio de proiectare 2D/3D, amenajări interior & exterior, instalații, mobilă la comandă și buget.';
 
 /** Versiunea aplicației, injectată din `package.json` la build (Next.js `env`) cu fallback sincronizat. */
-export const APP_VERSION: string = process.env.NEXT_PUBLIC_APP_VERSION ?? '1.0.0';
+export const APP_VERSION: string = process.env.NEXT_PUBLIC_APP_VERSION ?? '1.1.0';
 
 export const APP_VERSION_LABEL = `v${APP_VERSION}`;
 
@@ -17,6 +17,18 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {
+    version: '1.1.0',
+    date: '2026-12-25',
+    title: 'Aplicație Desktop (Win/Mac/Linux), Tur Meșter 3rd-Person & Unelte Șantier',
+    highlights: [
+      'Aplicație desktop cross-platform ultra-lightweight (Tauri v2 / Rust) pentru Windows, macOS și Linux, cu dialoguri native de salvare, asociere fișiere .roomcraft.json și auto-updater prin GitHub Releases.',
+      'Tur Meșter 3rd-Person în 3D: omuleț cu șapcă roșie (~1,75 m) controlat cu WASD + Shift + Space și cameră din mouse, pentru prezentări clare către clienți.',
+      'Detectare automată a camerelor din pereți uniți: orice contur închis poate fi declarat instant ca Bucătărie, Baie, Living, Dormitor etc.',
+      'Profil Firmă / Meșter (logo, CUI, telefon, TVA) + Tarifele Mele de manoperă aplicabile cu 1 clic în Buget.',
+      'Calculator rapid de consumabile de șantier (glet, lavabilă, parchet, gresie, adeziv, plintă), listă pe raioane Dedeman/Leroy + export WhatsApp, Ofertă PDF + Grafic Gantt, Mod Șantier și etichete termice 100×50 mm.',
+    ],
+  },
   {
     version: '1.0.0',
     date: '2026-12-01',

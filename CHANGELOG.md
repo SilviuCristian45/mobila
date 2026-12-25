@@ -10,6 +10,16 @@ Formatul urmează [Keep a Changelog](https://keepachangelog.com/ro/1.1.0/), iar 
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-25
+
+### Adăugat (Desktop & Unelte pentru Meșteri)
+
+- **Aplicație Desktop cross-platform (Windows, macOS, Linux — Tauri v2 / Rust)**: instalere native ultra-lightweight (~2,5 MB Windows `.exe`, ~3 MB `.msi`, `.dmg` macOS, `.AppImage`/`.deb` Linux), consum ~115 MB RAM, dialoguri native OS de salvare, asociere fișiere `.roomcraft.json` cu dublu-clic + single-instance, memorie fereastră, buton „Deschide în folder” și verificare automată actualizări pe GitHub Releases.
+- **Tur Meșter 3rd-Person (3D)**: omuleț cu șapcă roșie la scară reală (~1,75 m) controlat cu `WASD` / săgeți, `Shift` (alergare), `Space` (săritură) și cameră liberă din mouse + scroll, ideal pentru prezentarea proiectelor către clienți non-tehnici.
+- **Declară cameră din pereți uniți**: detectare automată a oricărui contur închis din pereți (dreptunghi, L, poligon sau pereți despărțitori) cu declarare rapidă ca Bucătărie, Baie, Living, Dormitor etc.
+- **Profil Firmă & Tarifele Mele**: logo, CUI, telefon, TVA și tarife personale de manoperă aplicabile cu 1 clic în Buget.
+- **Consumabile Șantier, Raioane Dedeman/Leroy, Ofertă PDF + Grafic Gantt, Mod Șantier & Etichete Termice 100×50 mm**: calcul la ambalaj real (saci/găleți/cutii/bare), listă pe raioane cu export WhatsApp, ofertă A4 cu grafic pe zile lucrătoare, contrast ridicat pentru șantier și etichete termice de debitare.
+
 ### Adăugat (Pachet DIY)
 
 - **Atelier Proiect — Debitare Multi-Corp & Etichete A4**: optimizare 2D comună pe coli pentru toate corpurile de mobilă la comandă din proiect (cu calcul al colilor economisite), export `CSV`/`XLSX` multi-corp și etichete printabile A4 cu direcția fibrei și diagrama canturilor (`0.4`/`2` mm).
