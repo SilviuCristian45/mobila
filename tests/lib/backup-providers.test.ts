@@ -11,9 +11,10 @@ import {
   type FsDirectoryHandle,
 } from '@/lib/backup';
 
-function mockFetchSequence(
-  responses: Array<{ status?: number; json?: unknown; text?: string }>,
-): { calls: Array<{ url: string; method: string; body?: string }>; fetchImpl: typeof fetch } {
+function mockFetchSequence(responses: Array<{ status?: number; json?: unknown; text?: string }>): {
+  calls: Array<{ url: string; method: string; body?: string }>;
+  fetchImpl: typeof fetch;
+} {
   const calls: Array<{ url: string; method: string; body?: string }> = [];
   let idx = 0;
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -119,7 +120,12 @@ describe('Backup Providers (Google Drive Cloud + Folder Local)', () => {
       {
         json: {
           files: [
-            { id: 'f1', name: 'garsoniera.roomcraft.json', modifiedTime: '2026-12-01T10:00:00Z', size: '4096' },
+            {
+              id: 'f1',
+              name: 'garsoniera.roomcraft.json',
+              modifiedTime: '2026-12-01T10:00:00Z',
+              size: '4096',
+            },
             { id: 'f2', name: 'note.txt', modifiedTime: '2026-12-01T09:00:00Z', size: '120' },
           ],
         },
@@ -148,7 +154,10 @@ describe('Backup Providers (Google Drive Cloud + Folder Local)', () => {
     expect(listed).toHaveLength(1);
     expect(listed[0]!.name).toBe('living.roomcraft.json');
 
-    const content = await readLocalFolderBackup('living.roomcraft.json', { handle, interactive: false });
+    const content = await readLocalFolderBackup('living.roomcraft.json', {
+      handle,
+      interactive: false,
+    });
     expect(content).toBe('{"hello":"diy"}');
   });
 

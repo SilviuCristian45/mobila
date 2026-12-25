@@ -1,8 +1,10 @@
 // Export planșă 2D cotată la scară (SVG / Print PDF) pe specialități: Arhitectură, Plan electric, Plan termic/sanitar, Mobilare.
 import {
   analyzeMepNetworks,
+  buildCarpentrySchedule,
   classifyInteriorWalls,
   classifyObjectLayer,
+  sortedLevels,
   type GeometryModel,
   type ObjectLayer,
   type ProjectDocument,
@@ -74,12 +76,15 @@ export function buildArchitecturalSheetSvg(
   const drawH = H - pad * 2 - cartusH - 12;
 
   const level = doc.levels[levelId];
-  const rooms = [...geometry.rooms.values()].filter((r) => doc.rooms[r.roomId]?.levelId === levelId);
+  const rooms = [...geometry.rooms.values()].filter(
+    (r) => doc.rooms[r.roomId]?.levelId === levelId,
+  );
   const walls = Object.values(doc.walls).filter((w) => w.levelId === levelId);
   const layers = DISCIPLINE_LAYERS[discipline];
   const objects = Object.values(doc.objects).filter(
     (o) =>
-      o.levelId === levelId && layers.has(classifyObjectLayer(doc.catalogSnapshot.items[o.catalogItemId])),
+      o.levelId === levelId &&
+      layers.has(classifyObjectLayer(doc.catalogSnapshot.items[o.catalogItemId])),
   );
 
   const pts: Pt[] = [];
@@ -188,6 +193,105 @@ export function buildArchitecturalSheetSvg(
     );
   }
 
+  // Lanțuri de cote exterioare arhitecturale + Axe structurale (A, B, C / 1, 2, 3) pe planșa de Arhitectură
+  if (discipline === 'architecture' && walls.length > 0) {
+    const xsSet = new Set<number>();
+    const ysSet = new Set<number>();
+    for (const w of walls) {
+      const a = doc.nodes[w.startNodeId];
+      const b = doc.nodes[w.endNodeId];
+      if (!a || !b) continue;
+      xsSet.add(Math.round(a.x / 50) * 50);
+      xsSet.add(Math.round(b.x / 50) * 50);
+      ysSet.add(Math.round(a.y / 50) * 50);
+      ysSet.add(Math.round(b.y / 50) * 50);
+    }
+    const xs = [...xsSet].sort((a, b) => a - b);
+    const ys = [...ysSet].sort((a, b) => a - b);
+    if (xs.length >= 2 && ys.length >= 2) {
+      const x0 = xs[0]!;
+      const x1 = xs[xs.length - 1]!;
+      const y0 = ys[0]!;
+      const y1 = ys[ys.length - 1]!;
+      const topY1 = y0 - 220;
+      const topY2 = y0 - 420;
+      const leftX1 = x0 - 220;
+      const leftX2 = x0 - 420;
+
+      // Linie cote parțiale sus (axe) + bule A, B, C
+      for (let i = 0; i < xs.length; i++) {
+        const ax = xs[i]!;
+        const letter = String.fromCharCode(65 + (i % 26));
+        parts.push(
+          `<line x1="${tx(ax)}" y1="${ty(y0)}" x2="${tx(ax)}" y2="${ty(topY2 - 80)}" stroke="#a8a29e" stroke-width="0.6" stroke-dasharray="4 3"/>`,
+          `<circle cx="${tx(ax)}" cy="${ty(topY2 - 140)}" r="9" fill="#ffffff" stroke="#1c1917" stroke-width="1"/>`,
+          `<text x="${tx(ax)}" y="${(Number(ty(topY2 - 140)) + 3).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#1c1917">${letter}</text>`,
+        );
+        if (i + 1 < xs.length) {
+          const nextX = xs[i + 1]!;
+          const segLen = nextX - ax;
+          if (segLen >= 200) {
+            parts.push(
+              `<line x1="${tx(ax)}" y1="${ty(topY1)}" x2="${tx(nextX)}" y2="${ty(topY1)}" stroke="#44403c" stroke-width="0.8"/>`,
+              `<text x="${tx((ax + nextX) / 2)}" y="${(Number(ty(topY1)) - 4).toFixed(1)}" text-anchor="middle" font-size="8" fill="#1c1917">${esc(formatLength(segLen, unit))}</text>`,
+            );
+          }
+        }
+      }
+      // Cotă totală orizontală sus
+      parts.push(
+        `<line x1="${tx(x0)}" y1="${ty(topY2)}" x2="${tx(x1)}" y2="${ty(topY2)}" stroke="#1c1917" stroke-width="1"/>`,
+        `<text x="${tx((x0 + x1) / 2)}" y="${(Number(ty(topY2)) - 4).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="#1c1917">${esc(formatLength(x1 - x0, unit))}</text>`,
+      );
+
+      // Axe numerice stânga (1, 2, 3) + cotă totală verticală
+      for (let i = 0; i < ys.length; i++) {
+        const ay = ys[i]!;
+        parts.push(
+          `<line x1="${tx(x0)}" y1="${ty(ay)}" x2="${tx(leftX2 - 80)}" y2="${ty(ay)}" stroke="#a8a29e" stroke-width="0.6" stroke-dasharray="4 3"/>`,
+          `<circle cx="${tx(leftX2 - 140)}" cy="${ty(ay)}" r="9" fill="#ffffff" stroke="#1c1917" stroke-width="1"/>`,
+          `<text x="${tx(leftX2 - 140)}" y="${(Number(ty(ay)) + 3).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#1c1917">${i + 1}</text>`,
+        );
+        if (i + 1 < ys.length) {
+          const nextY = ys[i + 1]!;
+          const segLen = nextY - ay;
+          if (segLen >= 200) {
+            parts.push(
+              `<line x1="${tx(leftX1)}" y1="${ty(ay)}" x2="${tx(leftX1)}" y2="${ty(nextY)}" stroke="#44403c" stroke-width="0.8"/>`,
+              `<text x="${(Number(tx(leftX1)) - 6).toFixed(1)}" y="${ty((ay + nextY) / 2)}" text-anchor="end" font-size="8" fill="#1c1917">${esc(formatLength(segLen, unit))}</text>`,
+            );
+          }
+        }
+      }
+      parts.push(
+        `<line x1="${tx(leftX2)}" y1="${ty(y0)}" x2="${tx(leftX2)}" y2="${ty(y1)}" stroke="#1c1917" stroke-width="1"/>`,
+        `<text x="${(Number(tx(leftX2)) - 6).toFixed(1)}" y="${ty((y0 + y1) / 2)}" text-anchor="end" font-size="9" font-weight="700" fill="#1c1917">${esc(formatLength(y1 - y0, unit))}</text>`,
+      );
+    }
+
+    // Mini Tablou de Tâmplărie în colțul din dreapta-jos deasupra cartușului
+    const schedule = buildCarpentrySchedule(doc, levelId);
+    if (schedule.length > 0) {
+      const tblW = 240;
+      const rowH = 15;
+      const tblH = 22 + Math.min(8, schedule.length) * rowH;
+      const tblX = W - 28 - tblW;
+      const tblY = H - 28 - cartusH - tblH - 8;
+      parts.push(
+        `<rect x="${tblX}" y="${tblY}" width="${tblW}" height="${tblH}" fill="#ffffff" fill-opacity="0.95" stroke="#1c1917" stroke-width="1"/>`,
+        `<text x="${tblX + 8}" y="${tblY + 14}" font-size="9" font-weight="700" fill="#1c1917">TABLOU TÂMPLĂRIE (L×H / Parapet)</text>`,
+      );
+      schedule.slice(0, 8).forEach((row, idx) => {
+        const ry = tblY + 28 + idx * rowH;
+        parts.push(
+          `<text x="${tblX + 8}" y="${ry}" font-size="8.5" font-weight="700" fill="#0f766e">${esc(row.code)}</text>`,
+          `<text x="${tblX + 36}" y="${ry}" font-size="8.5" fill="#1c1917">${row.widthMm}×${row.heightMm} mm (h=${row.sillMm})</text>`,
+          `<text x="${tblX + tblW - 8}" y="${ry}" text-anchor="end" font-size="8.5" font-weight="600" fill="#44403c">${row.qty} buc</text>`,
+        );
+      });
+    }
+  }
+
   // Obiecte filtrate pe specialitate
   for (const o of objects) {
     const item = doc.catalogSnapshot.items[o.catalogItemId];
@@ -233,4 +337,89 @@ export function buildArchitecturalSheetSvg(
   );
   parts.push('</svg>');
   return parts.join('\n');
+}
+
+/** Generează o Secțiune Verticală 2D cotată (Secțiunea A–A') pe toate nivelurile clădirii (fundație, plăci, cote ±0.00, acoperiș). */
+export function buildVerticalSectionSvg(doc: ProjectDocument, geometry: GeometryModel): string {
+  const W = 1188;
+  const H = 640;
+  const levels = sortedLevels(doc);
+  const allNodes = Object.values(doc.nodes);
+  const minX = allNodes.length > 0 ? Math.min(...allNodes.map((n) => n.x)) : 0;
+  const maxX = allNodes.length > 0 ? Math.max(...allNodes.map((n) => n.x)) : 8000;
+  const spanX = Math.max(2000, maxX - minX);
+
+  const minElev = levels.length > 0 ? Math.min(...levels.map((l) => l.elevationMm)) - 400 : -400;
+  const maxElev =
+    levels.length > 0
+      ? Math.max(...levels.map((l) => l.elevationMm + l.ceilingHeightMm)) + 1200
+      : 4200;
+  const spanY = Math.max(3000, maxElev - minElev);
+
+  const pad = 70;
+  const drawW = W - pad * 2;
+  const drawH = H - pad * 2 - 50;
+  const k = Math.min(drawW / spanX, drawH / spanY);
+  const ox = pad + (drawW - spanX * k) / 2 - minX * k;
+  const oy = pad + drawH + minElev * k;
+  const sx = (xMm: number) => (xMm * k + ox).toFixed(1);
+  const sy = (zMm: number) => (oy - zMm * k).toFixed(1);
+  const slabT = 180;
+
+  const out: string[] = [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="background:#ffffff;font-family:system-ui,-apple-system,sans-serif">`,
+    `<defs><pattern id="sec-concrete" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#e7e5e4"/><line x1="0" y1="0" x2="0" y2="8" stroke="#44403c" stroke-width="1"/></pattern></defs>`,
+    `<rect x="14" y="14" width="${W - 28}" height="${H - 28}" fill="#ffffff" stroke="#1c1917" stroke-width="1.8"/>`,
+    `<text x="34" y="42" font-size="15" font-weight="700" fill="#1c1917">SECȚIUNE VERTICALĂ A–A' — ${esc(doc.name)}</text>`,
+    // Linia terenului / cota ±0.00
+    `<line x1="34" y1="${sy(0)}" x2="${W - 34}" y2="${sy(0)}" stroke="#0f766e" stroke-width="1" stroke-dasharray="6 4"/>`,
+    `<text x="${W - 40}" y="${(Number(sy(0)) - 5).toFixed(1)}" text-anchor="end" font-size="10" font-weight="700" fill="#0f766e">±0.00 m (CTA)</text>`,
+  ];
+
+  const interiorWalls = classifyInteriorWalls(doc, geometry);
+
+  for (const lvl of levels) {
+    const yFloor = lvl.elevationMm;
+    const yCeil = lvl.elevationMm + lvl.ceilingHeightMm;
+    // Placa de beton armat sub nivel
+    out.push(
+      `<rect x="${sx(minX - 150)}" y="${sy(yFloor)}" width="${((spanX + 300) * k).toFixed(1)}" height="${(slabT * k).toFixed(1)}" fill="url(#sec-concrete)" stroke="#1c1917" stroke-width="1.2"/>`,
+    );
+    // Pereți tăiați pe nivel
+    const lvlWalls = Object.values(doc.walls).filter((w) => w.levelId === lvl.id);
+    for (const w of lvlWalls) {
+      const a = doc.nodes[w.startNodeId];
+      const b = doc.nodes[w.endNodeId];
+      if (!a || !b) continue;
+      // Arătăm pereții preponderent perpendiculari pe planul secțiunii (verticali în 2D)
+      if (Math.abs(b.x - a.x) < Math.abs(b.y - a.y)) {
+        const wx = (a.x + b.x) / 2 - w.thicknessMm / 2;
+        const isInt = interiorWalls.has(w.id);
+        out.push(
+          `<rect x="${sx(wx)}" y="${sy(yCeil)}" width="${Math.max(4, w.thicknessMm * k).toFixed(1)}" height="${(w.heightMm * k).toFixed(1)}" fill="${isInt ? '#ffffff' : 'url(#sec-concrete)'}" stroke="#1c1917" stroke-width="1.2"/>`,
+        );
+      }
+    }
+    // Etichetă nivel & cotă elevație
+    const elevM = (yFloor / 1000).toFixed(2);
+    out.push(
+      `<text x="40" y="${(Number(sy(yFloor)) - 6).toFixed(1)}" font-size="10" font-weight="700" fill="#1c1917">${esc(lvl.name)} (${yFloor >= 0 ? '+' : ''}${elevM} m) · H=${lvl.ceilingHeightMm} mm</text>`,
+    );
+  }
+
+  // Placa superioară / acoperiș simplu
+  if (levels.length > 0) {
+    const topLvl = levels[levels.length - 1]!;
+    const yTop = topLvl.elevationMm + topLvl.ceilingHeightMm;
+    out.push(
+      `<rect x="${sx(minX - 250)}" y="${sy(yTop + slabT)}" width="${((spanX + 500) * k).toFixed(1)}" height="${(slabT * k).toFixed(1)}" fill="url(#sec-concrete)" stroke="#1c1917" stroke-width="1.4"/>`,
+      `<polygon points="${sx(minX - 350)},${sy(yTop + slabT)} ${sx((minX + maxX) / 2)},${sy(yTop + slabT + 900)} ${sx(maxX + 350)},${sy(yTop + slabT)}" fill="#f5f5f4" stroke="#1c1917" stroke-width="1.4"/>`,
+    );
+  }
+
+  out.push(
+    `<text x="34" y="${H - 26}" font-size="10" fill="#57534e">Deschidere totală: ${Math.round(spanX)} mm · Niveluri: ${levels.length} · Generat cu RoomCraft</text>`,
+    '</svg>',
+  );
+  return out.join('\n');
 }

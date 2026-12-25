@@ -1428,36 +1428,136 @@ export function templateToAssembly(
     const innerW = Math.max(100, W - 2 * t);
     const gap = defs.frontGapMm;
 
-    push('soc', 'Soclu cu grilă ventilație', 'horizontal', 'body', 0, 0, carcassD - 48, W, baseH, 18, 18, {
-      edges: edgePreset('front_only'),
-    });
-    push('lat', 'Lateral stânga coloană', 'vertical', 'body', 0, baseH, 0, t, H - baseH, carcassD, t);
-    push('lat', 'Lateral dreapta coloană', 'vertical', 'body', W - t, baseH, 0, t, H - baseH, carcassD, t);
+    push(
+      'soc',
+      'Soclu cu grilă ventilație',
+      'horizontal',
+      'body',
+      0,
+      0,
+      carcassD - 48,
+      W,
+      baseH,
+      18,
+      18,
+      {
+        edges: edgePreset('front_only'),
+      },
+    );
+    push(
+      'lat',
+      'Lateral stânga coloană',
+      'vertical',
+      'body',
+      0,
+      baseH,
+      0,
+      t,
+      H - baseH,
+      carcassD,
+      t,
+    );
+    push(
+      'lat',
+      'Lateral dreapta coloană',
+      'vertical',
+      'body',
+      W - t,
+      baseH,
+      0,
+      t,
+      H - baseH,
+      carcassD,
+      t,
+    );
     // Fund + poliță cuptor (H=720 mm) + poliță deasupra cuptor (H=1320 mm) + capac cu retragere 50 mm spate pt aerisire
     push('fnd', 'Fund carcasă', 'horizontal', 'body', t, baseH, 0, innerW, t, carcassD - 50, t);
-    push('pol', 'Poliță suport cuptor', 'horizontal', 'body', t, baseH + 620, 50, innerW, t, carcassD - 50, t);
-    push('pol', 'Poliță deasupra cuptor', 'horizontal', 'body', t, baseH + 1220, 50, innerW, t, carcassD - 50, t);
+    push(
+      'pol',
+      'Poliță suport cuptor',
+      'horizontal',
+      'body',
+      t,
+      baseH + 620,
+      50,
+      innerW,
+      t,
+      carcassD - 50,
+      t,
+    );
+    push(
+      'pol',
+      'Poliță deasupra cuptor',
+      'horizontal',
+      'body',
+      t,
+      baseH + 1220,
+      50,
+      innerW,
+      t,
+      carcassD - 50,
+      t,
+    );
     push('cap', 'Capac superior', 'horizontal', 'body', t, H - t, 50, innerW, t, carcassD - 50, t);
     // Sertare inferioare Metalbox sub cuptor + ușă superioară
-    push('drw', 'Sertar oale inferior', 'drawer', 'front', gap, baseH + gap, 50, W - 2 * gap, 300, D - 50, 18, {
-      drawerSystem: 'metalbox_16',
-      grainGroup: 'G1',
-      handleStyle: 'gola',
-      frontGapMm: gap,
-    });
-    push('drw', 'Sertar tăvi cuptor', 'drawer', 'front', gap, baseH + 300 + 2 * gap, 50, W - 2 * gap, 300, D - 50, 18, {
-      drawerSystem: 'metalbox_16',
-      grainGroup: 'G1',
-      handleStyle: 'gola',
-      frontGapMm: gap,
-    });
+    push(
+      'drw',
+      'Sertar oale inferior',
+      'drawer',
+      'front',
+      gap,
+      baseH + gap,
+      50,
+      W - 2 * gap,
+      300,
+      D - 50,
+      18,
+      {
+        drawerSystem: 'metalbox_16',
+        grainGroup: 'G1',
+        handleStyle: 'gola',
+        frontGapMm: gap,
+      },
+    );
+    push(
+      'drw',
+      'Sertar tăvi cuptor',
+      'drawer',
+      'front',
+      gap,
+      baseH + 300 + 2 * gap,
+      50,
+      W - 2 * gap,
+      300,
+      D - 50,
+      18,
+      {
+        drawerSystem: 'metalbox_16',
+        grainGroup: 'G1',
+        handleStyle: 'gola',
+        frontGapMm: gap,
+      },
+    );
     const topDoorH = Math.max(200, H - (baseH + 1220 + t) - 2 * gap);
-    push('usa', 'Ușă superioară depozitare', 'door_left', 'front', gap, baseH + 1220 + t + gap, carcassD, W - 2 * gap, topDoorH, 18, 18, {
-      doorOverlay: 'full',
-      hingeAngleDeg: 110,
-      handleStyle: 'push',
-      frontGapMm: gap,
-    });
+    push(
+      'usa',
+      'Ușă superioară depozitare',
+      'door_left',
+      'front',
+      gap,
+      baseH + 1220 + t + gap,
+      carcassD,
+      W - 2 * gap,
+      topDoorH,
+      18,
+      18,
+      {
+        doorOverlay: 'full',
+        hingeAngleDeg: 110,
+        handleStyle: 'push',
+        frontGapMm: gap,
+      },
+    );
 
     return {
       version: 1,
@@ -2228,15 +2328,7 @@ export function createPartPreset(
   }
 
   if (kind === 'filler') {
-    return mk(
-      'Blindă compensare',
-      0,
-      0,
-      Math.max(0, D - thick),
-      50,
-      H,
-      thick,
-    );
+    return mk('Blindă compensare', 0, 0, Math.max(0, D - thick), 50, H, thick);
   }
 
   // handle
@@ -2663,6 +2755,404 @@ export function resizeAssemblySmart(
   return {
     ...assembly,
     size: { widthMm: newW, depthMm: newD, heightMm: newH },
+    parts,
+  };
+}
+
+/**
+ * Generează o linie completă de bucătărie „perete-perete” (Wall-to-Wall Kitchen Designer):
+ * - Blat continuu comun (38 mm) + soclu continuu (100 mm)
+ * - Corpuri inferioare modulare (600–800 mm: sertare Metalbox, chiuvetă cu decupaj, plită)
+ * - Corpuri suspendate superioare (H=720 mm) cu canal bandă LED încastrat
+ * - Coloană electrocasnice (600 mm) la capăt dacă peretele >= 2400 mm + fâșii de compensare (blinde)
+ */
+export function buildWallToWallKitchen(
+  wallLengthMm: number,
+  heightMm = 2300,
+  defaults?: Partial<CustomAssemblyDefaults>,
+): CustomAssembly {
+  const W = clampInt(wallLengthMm, 1200, MAX_BOARD_MM);
+  const D = 600;
+  const H = clampInt(heightMm, 2100, 3000);
+  const defs = createDefaultAssemblyDefaults(defaults);
+  const t = defs.defaultThicknessMm;
+  const gap = defs.frontGapMm;
+  const baseH = 100;
+  const worktopH = 38;
+  const baseTop = 900 - worktopH;
+  const baseCarcassH = baseTop - baseH;
+  const baseCarcassD = D - 18;
+  const wallCabY = 1480;
+  const wallCabH = Math.min(820, Math.max(600, H - wallCabY));
+  const wallCabD = 340;
+  const hasTower = W >= 2400;
+  const towerW = hasTower ? 600 : 0;
+  const fillerW = 40;
+  const runW = Math.max(600, W - towerW - fillerW);
+  const modCount = Math.max(1, Math.min(6, Math.round(runW / 650)));
+  const modW = Math.floor(runW / modCount);
+  const parts: CustomAssemblyPart[] = [];
+  let seq = 0;
+  const id = (p: string) => `${p}${++seq}`;
+
+  const add = (part: Omit<CustomAssemblyPart, 'id'> & { prefix: string }) => {
+    const { prefix, ...rest } = part;
+    parts.push({ id: id(prefix), ...rest });
+  };
+
+  // Blindă compensare perete stânga (40 mm)
+  add({
+    prefix: 'fil',
+    name: 'Blindă compensare perete stânga',
+    kind: 'filler',
+    role: 'front',
+    x: 0,
+    y: baseH,
+    z: baseCarcassD,
+    widthMm: fillerW,
+    heightMm: baseCarcassH,
+    depthMm: 18,
+    thicknessMm: 18,
+    rotationDeg: 0,
+    grain: 'length',
+    edges: edgePreset('all_2'),
+  });
+
+  // Soclu continuu comun & Blat continuu comun 38 mm (cu decupaj chiuvetă + plită)
+  add({
+    prefix: 'soc',
+    name: 'Soclu continuu bucătărie',
+    kind: 'horizontal',
+    role: 'body',
+    x: fillerW,
+    y: 0,
+    z: baseCarcassD - 48,
+    widthMm: runW,
+    heightMm: baseH,
+    depthMm: 18,
+    thicknessMm: 18,
+    rotationDeg: 0,
+    grain: 'length',
+    edges: edgePreset('front_only'),
+  });
+  add({
+    prefix: 'blt',
+    name: 'Blat continuu bucătărie 38 mm',
+    kind: 'horizontal',
+    role: 'top',
+    x: fillerW,
+    y: baseTop,
+    z: 0,
+    widthMm: runW,
+    heightMm: worktopH,
+    depthMm: D,
+    thicknessMm: worktopH,
+    rotationDeg: 0,
+    grain: 'length',
+    edges: edgePreset('front_sides'),
+    cutouts:
+      runW >= 1400
+        ? [
+            { id: id('cut'), kind: 'sink', xMm: 80, yMm: 60, widthMm: 520, heightMm: 460 },
+            {
+              id: id('cut'),
+              kind: 'hob',
+              xMm: Math.max(660, runW - 640),
+              yMm: 60,
+              widthMm: 560,
+              heightMm: 490,
+            },
+          ]
+        : [
+            {
+              id: id('cut'),
+              kind: 'sink',
+              xMm: 60,
+              yMm: 60,
+              widthMm: Math.min(480, runW - 120),
+              heightMm: 440,
+            },
+          ],
+  });
+
+  // Module inferioare + suspendate aliniate pe aceeași grilă
+  for (let i = 0; i < modCount; i++) {
+    const mx = fillerW + i * modW;
+    const mw = i === modCount - 1 ? fillerW + runW - mx : modW;
+    const innerW = Math.max(100, mw - 2 * t);
+
+    // Corp bază
+    add({
+      prefix: 'blat',
+      name: `Lateral bază ${i + 1} St`,
+      kind: 'vertical',
+      role: 'body',
+      x: mx,
+      y: baseH,
+      z: 0,
+      widthMm: t,
+      heightMm: baseCarcassH,
+      depthMm: baseCarcassD,
+      thicknessMm: t,
+      rotationDeg: 0,
+      grain: 'length',
+      edges: defaultEdgesForKind('vertical', 'body'),
+    });
+    add({
+      prefix: 'blat',
+      name: `Lateral bază ${i + 1} Dr`,
+      kind: 'vertical',
+      role: 'body',
+      x: mx + mw - t,
+      y: baseH,
+      z: 0,
+      widthMm: t,
+      heightMm: baseCarcassH,
+      depthMm: baseCarcassD,
+      thicknessMm: t,
+      rotationDeg: 0,
+      grain: 'length',
+      edges: defaultEdgesForKind('vertical', 'body'),
+    });
+    add({
+      prefix: 'bfnd',
+      name: `Fund bază ${i + 1}`,
+      kind: 'horizontal',
+      role: 'body',
+      x: mx + t,
+      y: baseH,
+      z: 0,
+      widthMm: innerW,
+      heightMm: t,
+      depthMm: baseCarcassD,
+      thicknessMm: t,
+      rotationDeg: 0,
+      grain: 'length',
+      edges: edgePreset('front_only'),
+    });
+    if (i === 0) {
+      // Modul chiuvetă cu 2 uși
+      add({
+        prefix: 'busa',
+        name: `Uși mască chiuvetă`,
+        kind: 'door_double',
+        role: 'front',
+        x: mx + gap,
+        y: baseH + gap,
+        z: baseCarcassD,
+        widthMm: mw - 2 * gap,
+        heightMm: baseCarcassH - 2 * gap,
+        depthMm: 18,
+        thicknessMm: 18,
+        rotationDeg: 0,
+        grain: 'length',
+        edges: edgePreset('all_2'),
+        handleStyle: 'gola',
+        doorOverlay: 'full',
+        hingeAngleDeg: 110,
+      });
+    } else {
+      // Modul 3 sertare Metalbox cu continuitate de fibră
+      const dh = Math.floor((baseCarcassH - 4 * gap) / 3);
+      for (let dIdx = 0; dIdx < 3; dIdx++) {
+        add({
+          prefix: 'bdrw',
+          name: `Sertar M${i + 1}.${dIdx + 1}`,
+          kind: 'drawer',
+          role: 'front',
+          x: mx + gap,
+          y: baseH + gap + dIdx * (dh + gap),
+          z: 24,
+          widthMm: mw - 2 * gap,
+          heightMm: dh,
+          depthMm: D - 24,
+          thicknessMm: 18,
+          rotationDeg: 0,
+          grain: 'length',
+          grainGroup: `G${i + 1}`,
+          drawerSystem: 'metalbox_16',
+          edges: edgePreset('all_2'),
+          handleStyle: 'gola',
+        });
+      }
+    }
+
+    // Corp suspendat superior + canal bandă LED încastrat în fund
+    add({
+      prefix: 'slat',
+      name: `Lateral suspendat ${i + 1} St`,
+      kind: 'vertical',
+      role: 'body',
+      x: mx,
+      y: wallCabY,
+      z: 0,
+      widthMm: t,
+      heightMm: wallCabH,
+      depthMm: wallCabD - 18,
+      thicknessMm: t,
+      rotationDeg: 0,
+      grain: 'length',
+      edges: defaultEdgesForKind('vertical', 'body'),
+    });
+    add({
+      prefix: 'slat',
+      name: `Lateral suspendat ${i + 1} Dr`,
+      kind: 'vertical',
+      role: 'body',
+      x: mx + mw - t,
+      y: wallCabY,
+      z: 0,
+      widthMm: t,
+      heightMm: wallCabH,
+      depthMm: wallCabD - 18,
+      thicknessMm: t,
+      rotationDeg: 0,
+      grain: 'length',
+      edges: defaultEdgesForKind('vertical', 'body'),
+    });
+    add({
+      prefix: 'sfnd',
+      name: `Fund suspendat ${i + 1} (cu canal LED)`,
+      kind: 'horizontal',
+      role: 'body',
+      x: mx + t,
+      y: wallCabY,
+      z: 0,
+      widthMm: innerW,
+      heightMm: t,
+      depthMm: wallCabD - 18,
+      thicknessMm: t,
+      rotationDeg: 0,
+      grain: 'length',
+      edges: edgePreset('front_only'),
+      cutouts: [
+        {
+          id: id('led'),
+          kind: 'led_channel',
+          xMm: 20,
+          yMm: 20,
+          widthMm: Math.max(100, innerW - 40),
+          heightMm: 17,
+          depthMm: 8,
+        },
+      ],
+    });
+    add({
+      prefix: 'scap',
+      name: `Capac suspendat ${i + 1}`,
+      kind: 'horizontal',
+      role: 'body',
+      x: mx + t,
+      y: wallCabY + wallCabH - t,
+      z: 0,
+      widthMm: innerW,
+      heightMm: t,
+      depthMm: wallCabD - 18,
+      thicknessMm: t,
+      rotationDeg: 0,
+      grain: 'length',
+      edges: edgePreset('front_only'),
+    });
+    add({
+      prefix: 'susa',
+      name: `Ușă suspendat ${i + 1}`,
+      kind: i % 2 === 0 ? 'door_left' : 'door_right',
+      role: 'front',
+      x: mx + gap,
+      y: wallCabY + gap,
+      z: wallCabD - 18,
+      widthMm: mw - 2 * gap,
+      heightMm: wallCabH - 2 * gap,
+      depthMm: 18,
+      thicknessMm: 18,
+      rotationDeg: 0,
+      grain: 'length',
+      edges: edgePreset('all_2'),
+      handleStyle: 'push',
+      doorOverlay: 'full',
+      hingeAngleDeg: 110,
+    });
+  }
+
+  // Coloană electrocasnice în capătul drept (dacă peretele >= 2400 mm)
+  if (hasTower) {
+    const tx = fillerW + runW;
+    const tw = W - tx;
+    const tInnerW = Math.max(100, tw - 2 * t);
+    add({
+      prefix: 'tlat',
+      name: 'Lateral coloană St',
+      kind: 'vertical',
+      role: 'body',
+      x: tx,
+      y: baseH,
+      z: 0,
+      widthMm: t,
+      heightMm: H - baseH,
+      depthMm: baseCarcassD,
+      thicknessMm: t,
+      rotationDeg: 0,
+      grain: 'length',
+      edges: defaultEdgesForKind('vertical', 'body'),
+    });
+    add({
+      prefix: 'tlat',
+      name: 'Lateral coloană Dr',
+      kind: 'vertical',
+      role: 'body',
+      x: W - t,
+      y: baseH,
+      z: 0,
+      widthMm: t,
+      heightMm: H - baseH,
+      depthMm: baseCarcassD,
+      thicknessMm: t,
+      rotationDeg: 0,
+      grain: 'length',
+      edges: defaultEdgesForKind('vertical', 'body'),
+    });
+    add({
+      prefix: 'tcap',
+      name: 'Capac coloană cuptor',
+      kind: 'horizontal',
+      role: 'body',
+      x: tx + t,
+      y: H - t,
+      z: 50,
+      widthMm: tInnerW,
+      heightMm: t,
+      depthMm: baseCarcassD - 50,
+      thicknessMm: t,
+      rotationDeg: 0,
+      grain: 'length',
+      edges: edgePreset('front_only'),
+    });
+    add({
+      prefix: 'tusa',
+      name: 'Ușă coloană frigider/cuptor',
+      kind: 'door_right',
+      role: 'front',
+      x: tx + gap,
+      y: baseH + gap,
+      z: baseCarcassD,
+      widthMm: tw - 2 * gap,
+      heightMm: H - baseH - 2 * gap,
+      depthMm: 18,
+      thicknessMm: 18,
+      rotationDeg: 0,
+      grain: 'length',
+      edges: edgePreset('all_2'),
+      handleStyle: 'gola',
+      doorOverlay: 'full',
+      hingeAngleDeg: 110,
+    });
+  }
+
+  return {
+    version: 1,
+    templateId: 'custom-wall-kitchen',
+    size: { widthMm: W, depthMm: D, heightMm: H },
+    defaults: defs,
     parts,
   };
 }

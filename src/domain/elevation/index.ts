@@ -113,7 +113,9 @@ export function buildWallElevation(
 
   // Benzi de finisaj pe fața selectată
   const bands: ElevationBand[] = Object.values(doc.finishAssignments)
-    .filter((a) => a.target.kind === 'wallSide' && a.target.wallId === wallId && a.target.side === side)
+    .filter(
+      (a) => a.target.kind === 'wallSide' && a.target.wallId === wallId && a.target.side === side,
+    )
     .map((a) => {
       const finish = doc.catalogSnapshot.finishes[a.finishId];
       const from = a.fromHeightMm ?? 0;
@@ -148,7 +150,10 @@ export function buildWallElevation(
     if (nDist < 0) continue; // pe partea opusă a peretelui
     const distToFace = nDist - halfT - Math.min(o.size.widthMm, o.size.depthMm) / 2;
     if (distToFace > maxProximityMm) continue;
-    if (sAxis + Math.max(o.size.widthMm, o.size.depthMm) / 2 < 0 || sAxis - Math.max(o.size.widthMm, o.size.depthMm) / 2 > L) {
+    if (
+      sAxis + Math.max(o.size.widthMm, o.size.depthMm) / 2 < 0 ||
+      sAxis - Math.max(o.size.widthMm, o.size.depthMm) / 2 > L
+    ) {
       continue;
     }
 

@@ -101,7 +101,8 @@ export function DiyAuditControl({
 
           {report.findings.length === 0 ? (
             <p className="rounded-xl bg-emerald-50 p-2.5 text-[11px] text-emerald-900">
-              Excelent! Nu am detectat coliziuni, uși blocate sau probleme de ergonomie pe acest plan.
+              Excelent! Nu am detectat coliziuni, uși blocate sau probleme de ergonomie pe acest
+              plan.
             </p>
           ) : (
             <ul

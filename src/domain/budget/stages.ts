@@ -21,7 +21,11 @@ export const CONSTRUCTION_STAGES: ReadonlyArray<{ id: ConstructionStage; label: 
 ];
 
 export function stageOfBudgetLine(doc: ProjectDocument, line: BudgetLine): ConstructionStage {
-  if (line.category === 'flooring' || line.category === 'wall_finish' || line.category === 'paint') {
+  if (
+    line.category === 'flooring' ||
+    line.category === 'wall_finish' ||
+    line.category === 'paint'
+  ) {
     return 'finishes';
   }
   if (line.category === 'sanitary') return 'mep';

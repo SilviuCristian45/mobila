@@ -8,6 +8,7 @@ import { IconDownload } from '@/ui/icons';
 import { buildDiyDossierHtml } from './diyDossier';
 import {
   buildArchitecturalSheetSvg,
+  buildVerticalSectionSvg,
   DISCIPLINE_LABELS,
   WALL_HATCH_LABELS,
   type SheetDiscipline,
@@ -84,6 +85,13 @@ export function ExportSheetControl({
     const stem = safeFileStem(doc.name, 'proiect');
     const levelSlug = safeFileStem(doc.levels[levelId]?.name ?? levelId, levelId);
     downloadTextFile(`${stem}-${levelSlug}.dxf`, dxf, 'application/dxf');
+    setOpen(false);
+  };
+
+  const handleDownloadSection = () => {
+    const svg = buildVerticalSectionSvg(doc, geometry);
+    const stem = safeFileStem(doc.name, 'proiect');
+    downloadTextFile(`${stem}-sectiune-AA.svg`, svg, 'image/svg+xml');
     setOpen(false);
   };
 
@@ -175,10 +183,7 @@ export function ExportSheetControl({
           </div>
 
           <div className="space-y-1.5 border-t border-stone-200/80 pt-2">
-            <label
-              htmlFor="sheet-hatch"
-              className="block text-[11px] font-medium text-stone-700"
-            >
+            <label htmlFor="sheet-hatch" className="block text-[11px] font-medium text-stone-700">
               Hașurare pereți (Plan construcție)
             </label>
             <select
@@ -239,6 +244,16 @@ export function ExportSheetControl({
             >
               <IconDownload size={12} />
               Export CAD (.dxf pe straturi)
+            </Button>
+            <Button
+              size="xs"
+              variant="secondary"
+              className="w-full"
+              onClick={handleDownloadSection}
+              data-testid="sheet-download-section"
+            >
+              <IconDownload size={12} />
+              Secțiune Verticală A–A&apos; (SVG)
             </Button>
             <Button
               size="xs"

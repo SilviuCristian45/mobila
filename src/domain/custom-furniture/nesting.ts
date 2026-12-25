@@ -270,11 +270,7 @@ function tryPlaceInBin(
   const rightW = r.w - bestW - kerf;
   const bottomH = r.h - bestH - kerf;
   const preferHorizontalFirst =
-    cutDirection === 'length'
-      ? true
-      : cutDirection === 'width'
-        ? false
-        : rightW <= bottomH;
+    cutDirection === 'length' ? true : cutDirection === 'width' ? false : rightW <= bottomH;
 
   if (preferHorizontalFirst) {
     // Tăiere orizontală de-a lungul lungimii colii, apoi verticală

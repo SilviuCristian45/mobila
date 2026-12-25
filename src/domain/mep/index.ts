@@ -6,12 +6,7 @@ import { analyzeGeometry, pointInPolygon, type GeometryModel, type Pt } from '..
 import type { CatalogItem, PlacedObject, ProjectDocument } from '../schema';
 
 export type ObjectLayer =
-  | 'architecture'
-  | 'furniture'
-  | 'electrical'
-  | 'thermal'
-  | 'hvac'
-  | 'plumbing';
+  'architecture' | 'furniture' | 'electrical' | 'thermal' | 'hvac' | 'plumbing';
 
 export type MepNetworkKind = 'electrical' | 'thermal' | 'hvac' | 'plumbing';
 
@@ -90,8 +85,14 @@ function orthogonalPath(a: Pt, b: Pt): { points: Pt[]; horizMm: number } {
 }
 
 function edgeDistanceMm(a: PlacedObject, b: PlacedObject): number {
-  const dx = Math.max(0, Math.abs(a.position.x - b.position.x) - (a.size.widthMm + b.size.widthMm) / 2);
-  const dy = Math.max(0, Math.abs(a.position.y - b.position.y) - (a.size.depthMm + b.size.depthMm) / 2);
+  const dx = Math.max(
+    0,
+    Math.abs(a.position.x - b.position.x) - (a.size.widthMm + b.size.widthMm) / 2,
+  );
+  const dy = Math.max(
+    0,
+    Math.abs(a.position.y - b.position.y) - (a.size.depthMm + b.size.depthMm) / 2,
+  );
   return Math.hypot(dx, dy);
 }
 
@@ -118,12 +119,7 @@ export function analyzeMepNetworks(
   }
 
   let rIdx = 0;
-  const connect = (
-    kind: MepNetworkKind,
-    levelId: string,
-    src: PlacedObject,
-    dst: PlacedObject,
-  ) => {
+  const connect = (kind: MepNetworkKind, levelId: string, src: PlacedObject, dst: PlacedObject) => {
     const { points, horizMm } = orthogonalPath(src.position, dst.position);
     const vertMm = Math.abs(src.elevationMm - dst.elevationMm) + 600;
     const lengthMm = Math.round(horizMm + vertMm);

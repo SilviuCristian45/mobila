@@ -1,11 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import {
-  LAYER_LABELS,
-  type MepAnalysis,
-  type ObjectLayer,
-} from '@/domain';
+import { LAYER_LABELS, type MepAnalysis, type ObjectLayer } from '@/domain';
 import { Button } from '@/ui/Button';
 import { IconLayers } from '@/ui/icons';
 

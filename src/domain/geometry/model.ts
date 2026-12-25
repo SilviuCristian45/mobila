@@ -392,10 +392,7 @@ export function analyzeGeometry(doc: ProjectDocument): GeometryModel {
  * Clasifică pereții interiori ai unui proiect (pereți de compartimentare între 2 camere sau
  * pereți interiori aflați în interiorul poligonului unei camere). Restul sunt pereți exteriori.
  */
-export function classifyInteriorWalls(
-  doc: ProjectDocument,
-  geometry: GeometryModel,
-): Set<string> {
+export function classifyInteriorWalls(doc: ProjectDocument, geometry: GeometryModel): Set<string> {
   const wallSides = new Map<string, Set<WallSide>>();
   for (const r of geometry.rooms.values()) {
     for (const e of r.edges) {

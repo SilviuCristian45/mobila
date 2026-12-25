@@ -258,8 +258,12 @@ export function computeAssemblyCutList(assembly: CustomAssembly): CutListSummary
   let slidingDoorsCount = 0;
   let totalLedMm = 0;
 
-  const hingeLabelFor = (overlay?: string, angle?: number): { id: string; name: string; price: number } => {
-    const ov = overlay === 'inset' ? 'îngropată' : overlay === 'half' ? 'semi-aplicată' : 'aplicată';
+  const hingeLabelFor = (
+    overlay?: string,
+    angle?: number,
+  ): { id: string; name: string; price: number } => {
+    const ov =
+      overlay === 'inset' ? 'îngropată' : overlay === 'half' ? 'semi-aplicată' : 'aplicată';
     if (angle && angle >= 155) {
       return {
         id: `hinges-${overlay ?? 'full'}-${angle}`,

@@ -41,6 +41,8 @@ export interface IsolatedCanvasProps {
   onHoverPart?: (partId: string | null) => void;
   /** 0..100 — slider „Vedere explodată (Puzzle)”. */
   explodePct?: number;
+  /** 0..100 — slider „Deschide uși & sertare”. */
+  openFrontsPct?: number;
   /** Mod afișare: solid, wireframe sau X-Ray. */
   displayMode?: IsolatedDisplayMode;
   /** Afișare linii de cote 3D în jurul piesei. */
@@ -101,6 +103,14 @@ function AssemblyBoardMesh({
   );
 
   const material = useMemo(() => {
+    if (part.subRole === 'led') {
+      return new THREE.MeshStandardMaterial({
+        color: '#fff7d6',
+        emissive: new THREE.Color('#ffda75'),
+        emissiveIntensity: 1.5,
+        roughness: 0.2,
+      });
+    }
     const base = materialCache.surface(look, look.baseColorHex, look.roughness);
     if (displayMode === 'solid' && !selected && !hovered && !colliding) return base;
     const cloned = base.clone();
@@ -122,14 +132,14 @@ function AssemblyBoardMesh({
       cloned.emissiveIntensity = 0.14;
     }
     return cloned;
-  }, [materialCache, look, displayMode, selected, hovered, colliding]);
+  }, [materialCache, look, part.subRole, displayMode, selected, hovered, colliding]);
 
   useEffect(() => {
-    if (displayMode !== 'solid' || selected || hovered || colliding) {
+    if (part.subRole === 'led' || displayMode !== 'solid' || selected || hovered || colliding) {
       return () => material.dispose();
     }
     return undefined;
-  }, [material, displayMode, selected, hovered, colliding]);
+  }, [material, part.subRole, displayMode, selected, hovered, colliding]);
 
   const edgeColor = colliding
     ? '#dc2626'
@@ -330,6 +340,7 @@ function PieceScene(
     hoveredPartId = null,
     onHoverPart,
     explodePct = 0,
+    openFrontsPct = 0,
     displayMode = 'solid',
     showDimensions = true,
     collidingPartIds = [],
@@ -362,8 +373,8 @@ function PieceScene(
   );
 
   const renderParts = useMemo(
-    () => (assembly ? assemblyToParts(assembly, { hideFronts, explodePct }) : null),
-    [assembly, hideFronts, explodePct],
+    () => (assembly ? assemblyToParts(assembly, { hideFronts, explodePct, openFrontsPct }) : null),
+    [assembly, hideFronts, explodePct, openFrontsPct],
   );
 
   const collidingSet = useMemo(() => new Set(collidingPartIds), [collidingPartIds]);

@@ -40,7 +40,10 @@ const stage = (r: ReturnType<typeof importProject>) => (r.ok ? 'OK' : r.stage);
 describe('format frozen v1 (regresie: compatibilitate 100% prin migrare pură v1 → v2)', () => {
   it('fișierul înghețat v1 se importă cu migrare pură v1 → v2 și reconstruiește documentul identic', () => {
     const rawV1 = readFileSync(FIXTURE, 'utf8');
-    const parsedV1 = JSON.parse(rawV1) as { formatVersion: number; project: { schemaVersion: number } };
+    const parsedV1 = JSON.parse(rawV1) as {
+      formatVersion: number;
+      project: { schemaVersion: number };
+    };
     expect(parsedV1.formatVersion).toBe(1);
     expect(parsedV1.project.schemaVersion).toBe(1);
     const r = okImport(importProject(rawV1));

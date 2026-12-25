@@ -356,7 +356,10 @@ export function sceneBounds(scene: SceneDescription): SceneBounds | null {
   if (!Number.isFinite(minX)) return null;
   const loY = Number.isFinite(minY) ? Math.min(0, minY) : 0;
   const hiY = Number.isFinite(maxY) ? Math.max(0, maxY) : 0;
-  return { min: [minX / 1000, loY / 1000, minZ / 1000], max: [maxX / 1000, hiY / 1000, maxZ / 1000] };
+  return {
+    min: [minX / 1000, loY / 1000, minZ / 1000],
+    max: [maxX / 1000, hiY / 1000, maxZ / 1000],
+  };
 }
 
 export function buildSceneObjects(scene: SceneDescription, cache?: GeometryCache): SceneObjects {

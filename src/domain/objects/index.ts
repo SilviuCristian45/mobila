@@ -151,7 +151,7 @@ export function suggestPlacement(
   targetLevelId?: string,
 ): Placement {
   const levelId =
-    targetLevelId && doc.levels[targetLevelId] ? targetLevelId : levelIdOf(doc) ?? undefined;
+    targetLevelId && doc.levels[targetLevelId] ? targetLevelId : (levelIdOf(doc) ?? undefined);
   const free = (p: Pt) =>
     !Object.values(doc.objects).some(
       (o) =>
@@ -275,8 +275,7 @@ export function addObject(
   options: NewObjectOptions,
   genId: () => string,
 ): Result<{ doc: ProjectDocument; objectId: string }> {
-  const levelId =
-    options.levelId && doc.levels[options.levelId] ? options.levelId : levelIdOf(doc);
+  const levelId = options.levelId && doc.levels[options.levelId] ? options.levelId : levelIdOf(doc);
   if (!levelId) return { ok: false, error: 'Proiectul nu are niciun nivel.' };
   if (!isInt(options.position.x) || !isInt(options.position.y))
     return { ok: false, error: 'Poziția trebuie să fie în milimetri întregi.' };

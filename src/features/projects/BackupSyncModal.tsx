@@ -487,8 +487,8 @@ export function BackupSyncModal({
                     2. Folder Local (Zero-Config)
                   </h3>
                   <p className="text-[11px] text-stone-500">
-                    Alege direct folderul tău Google Drive Desktop, OneDrive, Dropbox sau un folder de
-                    pe PC — fără login și 100% offline.
+                    Alege direct folderul tău Google Drive Desktop, OneDrive, Dropbox sau un folder
+                    de pe PC — fără login și 100% offline.
                   </p>
                 </div>
                 <span

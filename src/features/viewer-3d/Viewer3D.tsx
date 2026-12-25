@@ -164,6 +164,7 @@ export function Viewer3D({
     setResetNonce((n) => n + 1);
   };
   const [cutaway, setCutaway] = useState(false);
+  const [sectionCutM, setSectionCutM] = useState<number | null>(null);
   const [levelFilter, setLevelFilter] = useState<string | null>(null);
   const [sunHour, setSunHour] = useState(13);
   const [northDeg, setNorthDeg] = useState(0);
@@ -566,6 +567,55 @@ export function Viewer3D({
                   </div>
                 ) : null}
               </div>
+              <div className="relative flex items-center gap-1">
+                <Button
+                  variant={sectionCutM !== null ? 'primary' : 'ghost'}
+                  size="xs"
+                  className="rounded-full"
+                  disabled={controlsOff}
+                  onClick={() => setSectionCutM((v) => (v === null ? 1.8 : null))}
+                  title="Secțiune 3D (Clipping Plane) — taie clădirea pe orizontală la o înălțime reglabilă"
+                  data-testid="viewer3d-section-cut-toggle"
+                >
+                  <IconCutaway size={13} />
+                  <span className="hidden xl:inline">
+                    {sectionCutM !== null ? `Secț. ${sectionCutM.toFixed(1)}m` : 'Secțiune 3D'}
+                  </span>
+                </Button>
+                {sectionCutM !== null ? (
+                  <input
+                    type="range"
+                    min={0.3}
+                    max={6}
+                    step={0.1}
+                    value={sectionCutM}
+                    onChange={(e) => setSectionCutM(Number(e.target.value))}
+                    aria-label="Înălțime plan de secțiune 3D (m)"
+                    data-testid="viewer3d-section-cut-slider"
+                    className="h-1.5 w-20 cursor-pointer accent-teal-700"
+                  />
+                ) : null}
+              </div>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="rounded-full"
+                disabled={controlsOff}
+                title="Studio Foto: salvează o randare PNG a cadrului 3D curent"
+                data-testid="viewer3d-snapshot-png"
+                onClick={() => {
+                  const canvas = viewportRef.current?.querySelector('canvas');
+                  if (!canvas) return;
+                  const url = canvas.toDataURL('image/png');
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${doc.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'proiect'}-randare-3d.png`;
+                  a.click();
+                }}
+              >
+                <IconCamera size={13} />
+                <span className="hidden 2xl:inline">Foto PNG</span>
+              </Button>
               <div className="relative">
                 <Button
                   variant={bookmarksOpen ? 'primary' : 'ghost'}
@@ -732,6 +782,7 @@ export function Viewer3D({
                     northDeg={northDeg}
                     shadows={shadows}
                     walkthrough={walkthrough}
+                    sectionCutHeightM={sectionCutM}
                     focusNonce={focusNonce}
                     onContextLost={() => setContextLost(true)}
                     onContextRestored={() => setContextLost(false)}

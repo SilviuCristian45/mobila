@@ -16,11 +16,7 @@ import {
   getFurnitureMaterialSpec,
   getMaterialPricePerM2Minor,
 } from './materials';
-import {
-  computeSheetNesting,
-  type NestingInputPanel,
-  type NestingSummary,
-} from './nesting';
+import { computeSheetNesting, type NestingInputPanel, type NestingSummary } from './nesting';
 
 export interface ProjectCutPanel extends CutPanel {
   /** ID obiect plasat în proiect. */
@@ -296,13 +292,7 @@ export function projectCutListToCsv(
   lines.push('', `Feronerie cumulată;Cantitate;UM;Preț (${currency});Total (${currency})`);
   for (const h of summary.hardware) {
     lines.push(
-      [
-        h.name,
-        h.qty,
-        h.unit,
-        (h.unitPriceMinor / 100).toFixed(2),
-        (h.totalMinor / 100).toFixed(2),
-      ]
+      [h.name, h.qty, h.unit, (h.unitPriceMinor / 100).toFixed(2), (h.totalMinor / 100).toFixed(2)]
         .map(csvSafe)
         .join(';'),
     );

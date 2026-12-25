@@ -19,11 +19,29 @@ import { IconDownload, IconPlus, IconTrash } from '@/ui/icons';
 import {
   buildAssemblyGuideHtml,
   buildClientOfferHtml,
+  buildClientReadOnlyHtml,
   buildDrillingSheetHtml,
 } from './clientOffer';
 
+interface SavedCustomModule {
+  id: string;
+  name: string;
+  savedAt: string;
+  assembly: CustomAssembly;
+}
+
+const MY_MODULES_KEY = 'rc:my-custom-modules';
+const SITE_STAGES = [
+  ['cut', '1. Debitat pe circular'],
+  ['edge', '2. Căntuit ABS'],
+  ['drill', '3. Găurit Sistem 32 / CNC'],
+  ['deliver', '4. Livrat pe șantier'],
+  ['mount', '5. Montat & Reglat'],
+] as const;
+
 function openPrintHtml(html: string, fallbackFile: string) {
-  const win = typeof window !== 'undefined' ? window.open('', '_blank', 'noopener,noreferrer') : null;
+  const win =
+    typeof window !== 'undefined' ? window.open('', '_blank', 'noopener,noreferrer') : null;
   if (!win) {
     downloadTextFile(fallbackFile, html, 'text/html;charset=utf-8');
     return;
@@ -44,6 +62,9 @@ export function AtelierProPanel({
   onUpdateSiteMeasure,
   onApplySiteSize,
   onLoadSpecialTemplate,
+  onLoadWallKitchen,
+  onLoadSavedModule,
+  defaultWallLengthMm = 3000,
   genId,
 }: {
   pieceName: string;
@@ -57,6 +78,9 @@ export function AtelierProPanel({
   onUpdateSiteMeasure: (next: SiteMeasurement) => void;
   onApplySiteSize: (widthMm: number, heightMm: number) => void;
   onLoadSpecialTemplate: (templateId: 'custom-appliance-tower' | 'custom-understairs') => void;
+  onLoadWallKitchen: (wallLengthMm: number) => void;
+  onLoadSavedModule: (name: string, asm: CustomAssembly) => void;
+  defaultWallLengthMm?: number;
   genId: () => string;
 }) {
   const ws = assembly.workshop ?? {};
@@ -80,6 +104,45 @@ export function AtelierProPanel({
   const [ocLen, setOcLen] = useState(1400);
   const [ocWid, setOcWid] = useState(900);
   const [ocQty, setOcQty] = useState(1);
+  const [kitchenWallMm, setKitchenWallMm] = useState(
+    Math.max(1200, Math.min(6000, defaultWallLengthMm)),
+  );
+  const [savedModules, setSavedModules] = useState<SavedCustomModule[]>(() => {
+    try {
+      const raw = localStorage.getItem(MY_MODULES_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [siteChecklist, setSiteChecklist] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem(`rc:site-check:${pieceName}`);
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const persistModules = (next: SavedCustomModule[]) => {
+    setSavedModules(next);
+    try {
+      localStorage.setItem(MY_MODULES_KEY, JSON.stringify(next));
+    } catch {
+      /* fără stocare */
+    }
+  };
+
+  const toggleSiteStage = (key: string) => {
+    const next = { ...siteChecklist, [key]: !siteChecklist[key] };
+    setSiteChecklist(next);
+    try {
+      localStorage.setItem(`rc:site-check:${pieceName}`, JSON.stringify(next));
+    } catch {
+      /* fără stocare */
+    }
+  };
 
   const stem = safeFileStem(pieceName, 'mobila');
 
@@ -97,7 +160,8 @@ export function AtelierProPanel({
         </div>
         {dfm.findings.length === 0 ? (
           <p className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-2 py-1.5 text-[11px] text-emerald-900">
-            Nicio problemă inginerească detectată (încovoiere polițe, balamale, greutate, transport).
+            Nicio problemă inginerească detectată (încovoiere polițe, balamale, greutate,
+            transport).
           </p>
         ) : (
           <ul className="space-y-1.5">
@@ -121,8 +185,8 @@ export function AtelierProPanel({
         )}
         {dfm.led.channelCount > 0 ? (
           <div className="rounded-lg border border-teal-200 bg-teal-50/70 px-2 py-1.5 text-[10px] text-teal-950">
-            <strong>LED Integrat:</strong> {dfm.led.totalStripMl} ml bandă + profil aluminiu ·
-            Sursă recomandată: <strong>{dfm.led.recommendedPsuWatts} W</strong> (+20% rezervă) ·{' '}
+            <strong>LED Integrat:</strong> {dfm.led.totalStripMl} ml bandă + profil aluminiu · Sursă
+            recomandată: <strong>{dfm.led.recommendedPsuWatts} W</strong> (+20% rezervă) ·{' '}
             {dfm.led.doorSensors} senzor(i) ușă.
           </div>
         ) : null}
@@ -198,7 +262,9 @@ export function AtelierProPanel({
               max={50}
               value={ws.sheetTrimMm ?? 10}
               onChange={(e) =>
-                onUpdateWorkshop({ sheetTrimMm: Math.max(0, Math.round(Number(e.target.value) || 0)) })
+                onUpdateWorkshop({
+                  sheetTrimMm: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                })
               }
               className="w-full rounded-lg border border-stone-200 bg-surface px-2 py-1 text-xs tabular-nums"
             />
@@ -213,7 +279,9 @@ export function AtelierProPanel({
               value={ws.stairMaxLengthMm ?? ''}
               onChange={(e) =>
                 onUpdateWorkshop({
-                  stairMaxLengthMm: e.target.value ? Math.max(500, Number(e.target.value)) : undefined,
+                  stairMaxLengthMm: e.target.value
+                    ? Math.max(500, Number(e.target.value))
+                    : undefined,
                 })
               }
               className="w-full rounded-lg border border-stone-200 bg-surface px-2 py-1 text-xs tabular-nums"
@@ -229,7 +297,9 @@ export function AtelierProPanel({
               value={ws.stairMaxWidthMm ?? ''}
               onChange={(e) =>
                 onUpdateWorkshop({
-                  stairMaxWidthMm: e.target.value ? Math.max(300, Number(e.target.value)) : undefined,
+                  stairMaxWidthMm: e.target.value
+                    ? Math.max(300, Number(e.target.value))
+                    : undefined,
                 })
               }
               className="w-full rounded-lg border border-stone-200 bg-surface px-2 py-1 text-xs tabular-nums"
@@ -244,9 +314,7 @@ export function AtelierProPanel({
           <p className="text-[11px] font-semibold tracking-wide text-stone-700 uppercase">
             Banca de Resturi (Offcuts)
           </p>
-          <span className="text-[10px] text-teal-800">
-            Folosite: {cutList.nesting.offcutsUsed}
-          </span>
+          <span className="text-[10px] text-teal-800">Folosite: {cutList.nesting.offcutsUsed}</span>
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           <select
@@ -460,6 +528,22 @@ export function AtelierProPanel({
             Ghid Montaj (IKEA)
           </Button>
         </div>
+        <Button
+          size="xs"
+          variant="secondary"
+          className="w-full"
+          data-testid="ws-export-client-readonly"
+          onClick={() =>
+            downloadTextFile(
+              `${stem}-prezentare-client.html`,
+              buildClientReadOnlyHtml(pieceName, assembly, cutList, dfm, currency),
+              'text/html;charset=utf-8',
+            )
+          }
+        >
+          <IconDownload size={12} />
+          Prezentare Client Read-Only (.html)
+        </Button>
       </section>
 
       {/* 6. Releveu pe șantier (3 puncte) */}
@@ -468,14 +552,16 @@ export function AtelierProPanel({
           Releveu Șantier (Măsurătoare în 3 puncte)
         </p>
         <div className="grid grid-cols-3 gap-1">
-          {([
-            ['widthTopMm', 'L sus'],
-            ['widthMidMm', 'L mijloc'],
-            ['widthBotMm', 'L jos'],
-            ['heightLeftMm', 'H stânga'],
-            ['heightMidMm', 'H mijloc'],
-            ['heightRightMm', 'H dreapta'],
-          ] as const).map(([field, lbl]) => (
+          {(
+            [
+              ['widthTopMm', 'L sus'],
+              ['widthMidMm', 'L mijloc'],
+              ['widthBotMm', 'L jos'],
+              ['heightLeftMm', 'H stânga'],
+              ['heightMidMm', 'H mijloc'],
+              ['heightRightMm', 'H dreapta'],
+            ] as const
+          ).map(([field, lbl]) => (
             <label key={field} className="space-y-0.5">
               <span className="text-[9.5px] text-stone-500">{lbl}</span>
               <input
@@ -495,8 +581,11 @@ export function AtelierProPanel({
         {dfm.site ? (
           <div className="space-y-1 rounded-lg border border-stone-200 bg-surface p-2 text-[10px]">
             <p>
-              Minim util: <strong>{dfm.site.minWidthMm}×{dfm.site.minHeightMm} mm</strong> (abateri:{' '}
-              ±{dfm.site.widthDeviationMm} / ±{dfm.site.heightDeviationMm} mm)
+              Minim util:{' '}
+              <strong>
+                {dfm.site.minWidthMm}×{dfm.site.minHeightMm} mm
+              </strong>{' '}
+              (abateri: ±{dfm.site.widthDeviationMm} / ±{dfm.site.heightDeviationMm} mm)
             </p>
             <p className="text-teal-800">
               Blinde recomandate: St {dfm.site.recommendedLeftFillerMm} mm · Dr{' '}
@@ -521,11 +610,32 @@ export function AtelierProPanel({
         ) : null}
       </section>
 
-      {/* 7. Șabloane speciale Pro */}
-      <section className="space-y-1.5 rounded-xl border border-stone-200 bg-surface-subtle p-2.5">
+      {/* 7. Șabloane speciale Pro & Linie Bucătărie Perete-Perete */}
+      <section className="space-y-2 rounded-xl border border-stone-200 bg-surface-subtle p-2.5">
         <p className="text-[11px] font-semibold tracking-wide text-stone-700 uppercase">
-          Corpuri speciale de atelier
+          Corpuri speciale &amp; Bucătărie Perete-Perete
         </p>
+        <div className="flex items-center gap-1.5">
+          <input
+            type="number"
+            min={1200}
+            max={6000}
+            step={50}
+            value={kitchenWallMm}
+            onChange={(e) => setKitchenWallMm(Math.max(1200, Number(e.target.value) || 3000))}
+            aria-label="Lungime perete bucătărie (mm)"
+            className="w-20 rounded-lg border border-stone-200 bg-surface px-2 py-1 text-xs tabular-nums"
+          />
+          <Button
+            size="xs"
+            variant="primary"
+            className="flex-1"
+            data-testid="ws-generate-wall-kitchen"
+            onClick={() => onLoadWallKitchen(kitchenWallMm)}
+          >
+            Linie Bucătărie ({kitchenWallMm} mm)
+          </Button>
+        </div>
         <div className="grid grid-cols-2 gap-1.5">
           <Button
             size="xs"
@@ -543,6 +653,89 @@ export function AtelierProPanel({
           >
             Dulap sub scară (oblic)
           </Button>
+        </div>
+      </section>
+
+      {/* 8. Librăria „Modulele Mele” */}
+      <section className="space-y-2 rounded-xl border border-stone-200 bg-surface-subtle p-2.5">
+        <div className="flex items-center justify-between">
+          <p className="text-[11px] font-semibold tracking-wide text-stone-700 uppercase">
+            Librăria „Modulele Mele” ({savedModules.length})
+          </p>
+          <Button
+            size="xs"
+            variant="secondary"
+            data-testid="ws-save-my-module"
+            onClick={() =>
+              persistModules([
+                {
+                  id: genId(),
+                  name: pieceName,
+                  savedAt: new Date().toISOString().slice(0, 10),
+                  assembly: JSON.parse(JSON.stringify(assembly)) as CustomAssembly,
+                },
+                ...savedModules.slice(0, 24),
+              ])
+            }
+          >
+            <IconPlus size={11} />
+            Salvează modulul
+          </Button>
+        </div>
+        {savedModules.length === 0 ? (
+          <p className="text-[10px] text-stone-500">
+            Salvează corpurile tale preferate ca să le reutilizezi în orice proiect viitor.
+          </p>
+        ) : (
+          <ul className="space-y-1">
+            {savedModules.map((m) => (
+              <li
+                key={m.id}
+                className="flex items-center justify-between gap-1 rounded-lg border border-stone-200 bg-surface px-2 py-1 text-[10px]"
+              >
+                <button
+                  type="button"
+                  onClick={() => onLoadSavedModule(m.name, m.assembly)}
+                  className="min-w-0 flex-1 truncate text-left font-medium text-teal-900 hover:underline"
+                >
+                  {m.name} ({m.assembly.size.widthMm}×{m.assembly.size.heightMm})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => persistModules(savedModules.filter((x) => x.id !== m.id))}
+                  className="text-red-600 hover:text-red-800"
+                  aria-label="Șterge modul salvat"
+                >
+                  <IconTrash size={11} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* 9. Mod Șantier — Checklist Producție & Montaj */}
+      <section className="space-y-1.5 rounded-xl border border-stone-200 bg-surface-subtle p-2.5">
+        <p className="text-[11px] font-semibold tracking-wide text-stone-700 uppercase">
+          Checklist Atelier &amp; Șantier
+        </p>
+        <div className="space-y-1">
+          {SITE_STAGES.map(([key, label]) => (
+            <label
+              key={key}
+              className="flex cursor-pointer items-center gap-2 text-[11px] text-stone-800"
+            >
+              <input
+                type="checkbox"
+                checked={Boolean(siteChecklist[key])}
+                onChange={() => toggleSiteStage(key)}
+                className="rounded border-stone-300 text-teal-700"
+              />
+              <span className={siteChecklist[key] ? 'text-stone-400 line-through' : ''}>
+                {label}
+              </span>
+            </label>
+          ))}
         </div>
       </section>
     </div>

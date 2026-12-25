@@ -67,8 +67,7 @@ export function addWall(
   genId: IdGenerator,
   options: NewWallOptions = {},
 ): Result<{ doc: ProjectDocument; wallId: string }> {
-  const levelId =
-    options.levelId && doc.levels[options.levelId] ? options.levelId : levelIdOf(doc);
+  const levelId = options.levelId && doc.levels[options.levelId] ? options.levelId : levelIdOf(doc);
   if (!levelId) return { ok: false, error: 'Proiectul nu are niciun nivel.' };
   const thicknessMm = options.thicknessMm ?? doc.settings.defaultWallThicknessMm;
   const heightMm =
@@ -798,8 +797,7 @@ export function addLevel(
   }
   const existing = sortedLevels(doc);
   const top = existing[existing.length - 1];
-  const elevationMm =
-    spec.elevationMm ?? (top ? top.elevationMm + top.ceilingHeightMm + 200 : 0);
+  const elevationMm = spec.elevationMm ?? (top ? top.elevationMm + top.ceilingHeightMm + 200 : 0);
   if (!isInt(elevationMm)) {
     return { ok: false, error: 'Elevația nivelului trebuie să fie un număr întreg de mm.' };
   }

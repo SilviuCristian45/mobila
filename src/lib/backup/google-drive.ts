@@ -154,7 +154,9 @@ function loadGisScript(): Promise<void> {
     script.onload = () => resolve();
     script.onerror = () => {
       gisLoadPromise = null;
-      reject(new Error('Nu s-a putut încărca serviciul Google Sign-In. Verifică conexiunea sau CSP.'));
+      reject(
+        new Error('Nu s-a putut încărca serviciul Google Sign-In. Verifică conexiunea sau CSP.'),
+      );
     };
     document.head.appendChild(script);
   });
@@ -300,7 +302,9 @@ export async function ensureDriveBackupFolder(
     }),
   });
   if (!createRes.ok) {
-    throw new Error(`Nu s-a putut crea folderul „${DRIVE_BACKUP_FOLDER_NAME}” (HTTP ${createRes.status}).`);
+    throw new Error(
+      `Nu s-a putut crea folderul „${DRIVE_BACKUP_FOLDER_NAME}” (HTTP ${createRes.status}).`,
+    );
   }
   const created = (await createRes.json()) as { id: string };
   cachedFolderId = created.id;
@@ -321,9 +325,12 @@ export async function uploadBackupToDrive(
   const q = encodeURIComponent(
     `name='${escapeQuery(fileName)}' and '${escapeQuery(folderId)}' in parents and trashed=false`,
   );
-  const findRes = await fetchImpl(`${DRIVE_API_BASE}/files?q=${q}&fields=files(id,name)&pageSize=1`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  const findRes = await fetchImpl(
+    `${DRIVE_API_BASE}/files?q=${q}&fields=files(id,name)&pageSize=1`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
   let existingId: string | null = null;
   if (findRes.ok) {
     const found = (await findRes.json()) as { files?: Array<{ id: string }> };

@@ -102,6 +102,7 @@ export function IsolatedObjectViewer({
   hoveredPartId = null,
   onHoverPart,
   explodePct = 0,
+  openFrontsPct = 0,
   displayMode = 'solid',
   collidingPartIds = [],
   onMovePart,
@@ -227,6 +228,7 @@ export function IsolatedObjectViewer({
               hoveredPartId={hoveredPartId}
               onHoverPart={onHoverPart}
               explodePct={explodePct}
+              openFrontsPct={openFrontsPct}
               displayMode={displayMode}
               showDimensions={showDimensions}
               collidingPartIds={collidingPartIds}

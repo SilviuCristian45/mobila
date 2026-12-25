@@ -140,7 +140,8 @@ export function CatalogPanel({
 
   const handleSavePreset = () => {
     if (!object) return;
-    const catName = doc.catalogSnapshot.items[object.catalogItemId]?.name.ro ?? object.catalogItemId;
+    const catName =
+      doc.catalogSnapshot.items[object.catalogItemId]?.name.ro ?? object.catalogItemId;
     const label = object.name ?? catName;
     const preset = buildPresetFromObjects(label, [object], genId());
     setSavedPresets(savePresetToStorage(preset));

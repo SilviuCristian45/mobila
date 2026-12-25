@@ -74,6 +74,7 @@ export function resolveAssemblyMaterialLook(
 export function createBoardBoxGeometry(
   size: readonly [number, number, number],
   grain: GrainDirection,
+  topSlopeM = 0,
 ): THREE.BufferGeometry {
   const [sx, sy, sz] = size;
   const g = new THREE.BoxGeometry(sx, sy, sz);
@@ -82,6 +83,17 @@ export function createBoardBoxGeometry(
   const norm = g.getAttribute('normal');
   const scale = 1 / 1.2; // 1.2m per modul UV pentru fibrele de lemn/PAL
   const rot90 = grain === 'width';
+
+  if (Math.abs(topSlopeM) > 1e-4) {
+    const safeSlope = Math.max(-sy * 0.85, topSlopeM);
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) > 0 && pos.getX(i) > 0) {
+        pos.setY(i, pos.getY(i) + safeSlope);
+      }
+    }
+    pos.needsUpdate = true;
+    g.computeVertexNormals();
+  }
 
   for (let i = 0; i < pos.count; i++) {
     const nx = Math.abs(norm.getX(i));
@@ -127,7 +139,9 @@ export function createAssemblyPartGeometry(part: AssemblyRenderPart): THREE.Buff
     else if (axis === 'z') g.rotateX(Math.PI / 2);
     return g;
   }
-  return createBoardBoxGeometry(part.size, part.grain);
+  const g = createBoardBoxGeometry(part.size, part.grain, part.topSlopeM ?? 0);
+  if (part.rotYRad) g.rotateY(part.rotYRad);
+  return g;
 }
 
 export interface MergedAssemblyGeometry {

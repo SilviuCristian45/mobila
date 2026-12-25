@@ -23,13 +23,19 @@ export interface AssemblyRenderPart extends Part {
   materialId: string;
   grain: GrainDirection;
   isFront: boolean;
-  subRole: 'board' | 'frame' | 'glass' | 'handle' | 'rail' | 'hardware';
+  subRole: 'board' | 'frame' | 'glass' | 'handle' | 'rail' | 'hardware' | 'led';
+  /** Diferență de înălțime stânga-dreapta în metri pentru plăci tăiate oblic (sub scară/mansardă). */
+  topSlopeM?: number;
+  /** Rotație în jurul axei Y (radiani) pentru uși batante deschise interactiv. */
+  rotYRad?: number;
 }
 
 export interface AssemblyRenderOptions {
   hideFronts?: boolean;
   /** Factor explodat Puzzle: 0 (asamblat) .. 100 (complet explodat). */
   explodePct?: number;
+  /** Deschidere interactivă uși & sertare: 0 (închis) .. 100 (complet deschis). */
+  openFrontsPct?: number;
 }
 
 const clampPos = (v: number): number => (v > 1e-4 ? v : 1e-4);
@@ -61,6 +67,7 @@ export function assemblyToParts(
 ): AssemblyRenderPart[] {
   const hideFronts = Boolean(opts.hideFronts);
   const explode = Math.max(0, Math.min(100, opts.explodePct ?? 0)) / 100;
+  const openRatio = Math.max(0, Math.min(100, opts.openFrontsPct ?? 0)) / 100;
   const W = assembly.size.widthMm / 1000;
   const H = assembly.size.heightMm / 1000;
   const D = assembly.size.depthMm / 1000;
@@ -89,6 +96,7 @@ export function assemblyToParts(
     offset: readonly [number, number, number],
     shape: PartShape = 'box',
     axis?: 'x' | 'y' | 'z',
+    extra?: { topSlopeM?: number; rotYRad?: number },
   ) => {
     const sx = x1 - x0;
     const sy = y1 - y0;
@@ -112,6 +120,8 @@ export function assemblyToParts(
       grain,
       isFront,
       subRole,
+      ...(extra?.topSlopeM ? { topSlopeM: extra.topSlopeM } : {}),
+      ...(extra?.rotYRad ? { rotYRad: extra.rotYRad } : {}),
     });
   };
 
@@ -168,6 +178,7 @@ export function assemblyToParts(
       p.kind === 'back' ||
       p.kind === 'filler'
     ) {
+      const topSlopeM = p.topSlopeMm ? p.topSlopeMm / 1000 : undefined;
       pushBox(
         p.id,
         p.name,
@@ -184,7 +195,54 @@ export function assemblyToParts(
         y1,
         z1,
         off,
+        'box',
+        undefined,
+        { topSlopeM },
       );
+      // Benzi LED luminoase & decupaje plită/chiuvetă vizibile real în 3D
+      for (const c of p.cutouts ?? []) {
+        const cx0 = x0 + c.xMm / 1000;
+        const cz0 = z0 + c.yMm / 1000;
+        const cw = Math.min(x1 - x0 - 0.02, c.widthMm / 1000);
+        const cd = Math.min(z1 - z0 - 0.02, c.heightMm / 1000);
+        if (c.kind === 'led_channel') {
+          pushBox(
+            p.id,
+            `${p.name} — Bandă LED`,
+            p.kind,
+            'hardware',
+            hwMatId,
+            'none',
+            false,
+            'led',
+            Math.max(x0 + 0.01, cx0),
+            y0 - 0.004,
+            Math.max(z0 + 0.01, z1 - 0.045),
+            Math.min(x1 - 0.01, cx0 + cw),
+            y0 + 0.002,
+            Math.min(z1 - 0.01, z1 - 0.028),
+            off,
+          );
+        } else if (c.kind === 'hob' || c.kind === 'sink') {
+          pushBox(
+            p.id,
+            `${p.name} — ${c.kind === 'hob' ? 'Plită' : 'Chiuvetă'}`,
+            p.kind,
+            'hardware',
+            c.kind === 'hob' ? 'mat.furn.matte-black' : hwMatId,
+            'none',
+            false,
+            'hardware',
+            Math.max(x0 + 0.02, cx0),
+            y1 - 0.002,
+            Math.max(z0 + 0.02, cz0),
+            Math.min(x1 - 0.02, cx0 + cw),
+            y1 + 0.008,
+            Math.min(z1 - 0.02, cz0 + cd),
+            off,
+          );
+        }
+      }
       continue;
     }
 
@@ -475,6 +533,19 @@ export function assemblyToParts(
     };
 
     if (p.kind === 'door_left' || p.kind === 'door_right') {
+      const dw = x1 - x0;
+      const dh = y1 - y0;
+      const topSlopeM = p.topSlopeMm ? p.topSlopeMm / 1000 : undefined;
+      // Rotație reală în jurul balamalei când openFrontsPct > 0
+      const swingAngle = openRatio * 1.42 * (p.kind === 'door_left' ? -1 : 1);
+      let doorOff: readonly [number, number, number] = off;
+      if (Math.abs(swingAngle) > 1e-4) {
+        const halfW = dw / 2;
+        const sign = p.kind === 'door_left' ? 1 : -1;
+        const dxRot = sign * halfW * (Math.cos(swingAngle) - 1);
+        const dzRot = Math.abs(halfW * Math.sin(swingAngle));
+        doorOff = [off[0] + dxRot, off[1], off[2] + dzRot];
+      }
       pushBox(
         p.id,
         p.name,
@@ -490,17 +561,22 @@ export function assemblyToParts(
         x1,
         y1,
         z1,
-        off,
+        doorOff,
+        'box',
+        undefined,
+        { topSlopeM, rotYRad: swingAngle || undefined },
       );
-      const dw = x1 - x0;
-      const dh = y1 - y0;
-      if (p.handleStyle === 'gola') {
-        addHandle(x0 + 0.004, y1 - 0.022, x1 - 0.004, y1, z1, z1 + 0.01, off);
-      } else if (p.handleStyle !== 'push') {
-        const hh = Math.min(0.18, dh * 0.3);
-        const hx =
-          p.kind === 'door_left' ? x1 - Math.min(0.045, dw * 0.2) : x0 + Math.min(0.045, dw * 0.2);
-        addHandle(hx - 0.007, cy - hh / 2, hx + 0.007, cy + hh / 2, z1, z1 + 0.016, off);
+      if (Math.abs(swingAngle) <= 1e-4) {
+        if (p.handleStyle === 'gola') {
+          addHandle(x0 + 0.004, y1 - 0.022, x1 - 0.004, y1, z1, z1 + 0.01, off);
+        } else if (p.handleStyle !== 'push') {
+          const hh = Math.min(0.18, dh * 0.3);
+          const hx =
+            p.kind === 'door_left'
+              ? x1 - Math.min(0.045, dw * 0.2)
+              : x0 + Math.min(0.045, dw * 0.2);
+          addHandle(hx - 0.007, cy - hh / 2, hx + 0.007, cy + hh / 2, z1, z1 + 0.016, off);
+        }
       }
       continue;
     }
@@ -741,6 +817,8 @@ export function assemblyToParts(
     }
 
     if (p.kind === 'drawer') {
+      const pullZ = openRatio * Math.min(0.42, (z1 - z0) * 0.72);
+      const drwOff: readonly [number, number, number] = [off[0], off[1], off[2] + pullZ];
       const ft = Math.min(0.022, (z1 - z0) * 0.2, p.thicknessMm / 1000);
       const boxT = 0.016;
       const bx0 = x0 + 0.014;
@@ -767,7 +845,7 @@ export function assemblyToParts(
           bx0 + boxT,
           by1,
           bz1,
-          off,
+          drwOff,
         );
         pushBox(
           p.id,
@@ -784,7 +862,7 @@ export function assemblyToParts(
           bx1,
           by1,
           bz1,
-          off,
+          drwOff,
         );
         pushBox(
           p.id,
@@ -801,7 +879,7 @@ export function assemblyToParts(
           bx1 - boxT,
           by1,
           bz0 + boxT,
-          off,
+          drwOff,
         );
         pushBox(
           p.id,
@@ -818,13 +896,13 @@ export function assemblyToParts(
           bx1 - boxT,
           by0 + 0.005,
           bz1,
-          off,
+          drwOff,
         );
       }
 
       // Front sertar + mâner (ascuns doar dacă hideFronts = true)
       if (!hideFronts) {
-        const frontOff: readonly [number, number, number] = [ox, oy, oz + spread * 0.35];
+        const frontOff: readonly [number, number, number] = [ox, oy, oz + pullZ + spread * 0.35];
         pushBox(
           p.id,
           p.name,

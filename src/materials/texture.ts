@@ -189,8 +189,7 @@ export function generateTexture(t: ResolvedTexture, baseHex: string, px = TEXTUR
         const grain = vnoise(xNorm * 3 + ph, yNorm * 14 + row * 3, 1000, 1000, seed + 2) - 0.5;
         const fine = vnoise(xNorm * 6 + ph, yNorm * 60 + row * 9, 1000, 1000, seed + 4) - 0.5;
         const k =
-          (1 + (board - 0.5) * 2 * tone * 0.2) *
-          (1 + grain * 0.16 * (0.6 + tone) + fine * 0.05);
+          (1 + (board - 0.5) * 2 * tone * 0.2) * (1 + grain * 0.16 * (0.6 + tone) + fine * 0.05);
         const seam = Math.max(1.0 * mmY, 0.9);
         const endSeam = xl < 1.2 * mmX || ly < seam || ly > bw - seam;
         const o = (y * px + x) * 4;

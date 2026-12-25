@@ -18,7 +18,13 @@ const PIECE_PALETTE = [
  * Diagramă 2D de croiere (Sheet Nesting SVG) generată 100% local (offline, CSP-safe).
  * Afișează fiecare coală standard cu plăcile etichetate, dimensiuni, fibră, tăietură kerf 4 mm și % utilizare/pierdere.
  */
-export function NestingDiagram({ nesting }: { nesting: NestingSummary }) {
+export function NestingDiagram({
+  nesting,
+  onSelectPiece,
+}: {
+  nesting: NestingSummary;
+  onSelectPiece?: (label: string) => void;
+}) {
   const [groupIdx, setGroupIdx] = useState(0);
   const [sheetIdx, setSheetIdx] = useState(0);
   const [showCuts, setShowCuts] = useState(true);
@@ -139,7 +145,11 @@ export function NestingDiagram({ nesting }: { nesting: NestingSummary }) {
               const fontSize = Math.max(42, Math.min(82, Math.min(p.widthMm, p.heightMm) * 0.22));
               const showText = p.widthMm >= 180 && p.heightMm >= 110;
               return (
-                <g key={`${p.panelId}-${idx}`}>
+                <g
+                  key={`${p.panelId}-${idx}`}
+                  onClick={onSelectPiece ? () => onSelectPiece(p.label) : undefined}
+                  style={onSelectPiece ? { cursor: 'pointer' } : undefined}
+                >
                   <rect
                     x={p.xMm}
                     y={p.yMm}
@@ -217,8 +227,8 @@ export function NestingDiagram({ nesting }: { nesting: NestingSummary }) {
 
           <p className="mt-1 text-[10px] text-stone-500">
             Pânză (kerf): {nesting.kerfMm} mm · Trim: {nesting.trimMm} mm · Piese pe coală:{' '}
-            {sheet.placements.length} · Total grup: {group.usedAreaM2} m² /{' '}
-            {group.totalSheetAreaM2} m² ({group.utilizationPct}% utilizat)
+            {sheet.placements.length} · Total grup: {group.usedAreaM2} m² / {group.totalSheetAreaM2}{' '}
+            m² ({group.utilizationPct}% utilizat)
             {group.offcutsUsed > 0 ? ` · ${group.offcutsUsed} rest(uri) folosite` : ''}
           </p>
         </div>

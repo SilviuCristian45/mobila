@@ -44,7 +44,8 @@ export function readBackupSyncPrefs(): BackupSyncPrefs {
     return {
       autoSyncDrive: parsed.autoSyncDrive === true,
       autoSyncFolder: parsed.autoSyncFolder === true,
-      lastDriveBackupAt: typeof parsed.lastDriveBackupAt === 'string' ? parsed.lastDriveBackupAt : null,
+      lastDriveBackupAt:
+        typeof parsed.lastDriveBackupAt === 'string' ? parsed.lastDriveBackupAt : null,
       lastFolderBackupAt:
         typeof parsed.lastFolderBackupAt === 'string' ? parsed.lastFolderBackupAt : null,
     };

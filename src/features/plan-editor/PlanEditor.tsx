@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   addLevel,
+  addManualLine,
   addObject,
   addOpening,
   addRectRoom,
@@ -56,13 +57,10 @@ import {
   IconWall,
   IconX,
 } from '@/ui/icons';
+import { ConstructionToolsModal } from './ConstructionToolsModal';
 import { DiyAuditControl } from './DiyAuditControl';
 import { ElementList } from './ElementList';
-import {
-  WALL_HATCH_LABELS,
-  type WallHatchPattern,
-  type WallRenderOptions,
-} from './exportSheet';
+import { WALL_HATCH_LABELS, type WallHatchPattern, type WallRenderOptions } from './exportSheet';
 import { ExportSheetControl } from './ExportSheetControl';
 import { MepLayersControl } from './MepLayersControl';
 import { PlanCanvas, type PlanUnderlay } from './PlanCanvas';
@@ -208,6 +206,7 @@ export function PlanEditor({
     hollowInteriorWalls: false,
   });
   const [constructionMenuOpen, setConstructionMenuOpen] = useState(false);
+  const [constructionModalOpen, setConstructionModalOpen] = useState(false);
   const [ortho, setOrtho] = useState(true);
   const [smartGuides, setSmartGuides] = useState<SmartGuide[]>([]);
   const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
@@ -1230,30 +1229,32 @@ export function PlanEditor({
                         Hașurare pereți
                       </span>
                       <div className="grid grid-cols-2 gap-1">
-                        {(['none', 'diagonal', 'cross', 'masonry'] as const).map((p: WallHatchPattern) => (
-                          <button
-                            key={p}
-                            type="button"
-                            aria-pressed={wallRender.hatchPattern === p}
-                            onClick={() =>
-                              setWallRender((prev) => ({ ...prev, hatchPattern: p }))
-                            }
-                            data-testid={`plan-hatch-${p}`}
-                            className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
-                              wallRender.hatchPattern === p
-                                ? 'border-teal-600 bg-teal-50 text-teal-900'
-                                : 'border-stone-200 bg-surface-subtle text-stone-600 hover:bg-stone-100'
-                            }`}
-                          >
-                            {p === 'none'
-                              ? 'Plin'
-                              : p === 'diagonal'
-                                ? 'Diagonală 45°'
-                                : p === 'cross'
-                                  ? 'Beton (×)'
-                                  : 'Zidărie'}
-                          </button>
-                        ))}
+                        {(['none', 'diagonal', 'cross', 'masonry'] as const).map(
+                          (p: WallHatchPattern) => (
+                            <button
+                              key={p}
+                              type="button"
+                              aria-pressed={wallRender.hatchPattern === p}
+                              onClick={() =>
+                                setWallRender((prev) => ({ ...prev, hatchPattern: p }))
+                              }
+                              data-testid={`plan-hatch-${p}`}
+                              className={`rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                                wallRender.hatchPattern === p
+                                  ? 'border-teal-600 bg-teal-50 text-teal-900'
+                                  : 'border-stone-200 bg-surface-subtle text-stone-600 hover:bg-stone-100'
+                              }`}
+                            >
+                              {p === 'none'
+                                ? 'Plin'
+                                : p === 'diagonal'
+                                  ? 'Diagonală 45°'
+                                  : p === 'cross'
+                                    ? 'Beton (×)'
+                                    : 'Zidărie'}
+                            </button>
+                          ),
+                        )}
                       </div>
                     </div>
                     <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[11px] text-stone-700">
@@ -1290,6 +1291,18 @@ export function PlanEditor({
                         OK
                       </Button>
                     </div>
+                    <Button
+                      size="xs"
+                      variant="primary"
+                      className="w-full"
+                      data-testid="open-construction-tools"
+                      onClick={() => {
+                        setConstructionMenuOpen(false);
+                        setConstructionModalOpen(true);
+                      }}
+                    >
+                      Deviz, Tâmplărie, Scară &amp; Secțiune
+                    </Button>
                     <p className="text-[10px] text-stone-500">
                       Activ: {WALL_HATCH_LABELS[wallRender.hatchPattern]}
                       {wallRender.hollowInteriorWalls ? ' · Interiori goi' : ''}
@@ -1544,13 +1557,101 @@ export function PlanEditor({
 
               {groupIds.length > 1 ? (
                 <div
-                  className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full border border-teal-200 bg-teal-50/95 px-3.5 py-1.5 text-xs text-teal-950 shadow-md backdrop-blur-md"
+                  className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50/95 px-3.5 py-1.5 text-xs text-teal-950 shadow-md backdrop-blur-md"
                   data-testid="multi-selection"
                 >
-                  <span className="font-semibold">{groupIds.length} obiecte selectate</span>
-                  <span className="hidden text-teal-800 sm:inline">
-                    · Trage sau folosește săgețile
-                  </span>
+                  <span className="font-semibold">{groupIds.length} obiecte</span>
+                  {(
+                    [
+                      ['left', 'Alin. St'],
+                      ['centerX', 'Centru'],
+                      ['right', 'Alin. Dr'],
+                      ['top', 'Alin. Sus'],
+                      ['distributeX', 'Distribuie'],
+                    ] as const
+                  ).map(([mode, lbl]) => (
+                    <Button
+                      key={mode}
+                      size="xs"
+                      variant="ghost"
+                      disabled={!editable || (mode === 'distributeX' && groupIds.length < 3)}
+                      data-testid={`multi-align-${mode}`}
+                      onClick={() => {
+                        runNotice(`Aliniere (${lbl})`, (d) => {
+                          const objs = groupIds
+                            .map((id) => d.objects[id])
+                            .filter((o): o is NonNullable<typeof o> => Boolean(o));
+                          if (objs.length < 2) return { ok: true, value: d };
+                          let cur = d;
+                          if (mode === 'left') {
+                            const minX = Math.min(
+                              ...objs.map((o) => o.position.x - o.size.widthMm / 2),
+                            );
+                            for (const o of objs) {
+                              const r = updateObject(cur, o.id, {
+                                position: {
+                                  x: Math.round(minX + o.size.widthMm / 2),
+                                  y: o.position.y,
+                                },
+                              });
+                              if (r.ok) cur = r.value;
+                            }
+                          } else if (mode === 'right') {
+                            const maxX = Math.max(
+                              ...objs.map((o) => o.position.x + o.size.widthMm / 2),
+                            );
+                            for (const o of objs) {
+                              const r = updateObject(cur, o.id, {
+                                position: {
+                                  x: Math.round(maxX - o.size.widthMm / 2),
+                                  y: o.position.y,
+                                },
+                              });
+                              if (r.ok) cur = r.value;
+                            }
+                          } else if (mode === 'centerX') {
+                            const avgX = Math.round(
+                              objs.reduce((s, o) => s + o.position.x, 0) / objs.length,
+                            );
+                            for (const o of objs) {
+                              const r = updateObject(cur, o.id, {
+                                position: { x: avgX, y: o.position.y },
+                              });
+                              if (r.ok) cur = r.value;
+                            }
+                          } else if (mode === 'top') {
+                            const minY = Math.min(
+                              ...objs.map((o) => o.position.y - o.size.depthMm / 2),
+                            );
+                            for (const o of objs) {
+                              const r = updateObject(cur, o.id, {
+                                position: {
+                                  x: o.position.x,
+                                  y: Math.round(minY + o.size.depthMm / 2),
+                                },
+                              });
+                              if (r.ok) cur = r.value;
+                            }
+                          } else if (mode === 'distributeX' && objs.length >= 3) {
+                            const sorted = [...objs].sort((a, b) => a.position.x - b.position.x);
+                            const x0 = sorted[0]!.position.x;
+                            const x1 = sorted[sorted.length - 1]!.position.x;
+                            const step = (x1 - x0) / (sorted.length - 1);
+                            sorted.forEach((o, i) => {
+                              const r = updateObject(cur, o.id, {
+                                position: { x: Math.round(x0 + i * step), y: o.position.y },
+                              });
+                              if (r.ok) cur = r.value;
+                            });
+                          }
+                          return { ok: true, value: cur };
+                        });
+                      }}
+                      className="rounded-full px-2 text-[10px]"
+                    >
+                      {lbl}
+                    </Button>
+                  ))}
                   <Button
                     size="xs"
                     variant="secondary"
@@ -1892,6 +1993,43 @@ export function PlanEditor({
         onFitView={fit}
         onDelete={deleteSelected}
       />
+
+      {constructionModalOpen ? (
+        <ConstructionToolsModal
+          doc={draftDoc}
+          geometry={geometry}
+          editable={editable}
+          onClose={() => setConstructionModalOpen(false)}
+          onSyncConstructionToBudget={(lines) => {
+            const ok = runNotice('Sincronizează deviz construcție în Buget', (d) => {
+              let cur = d;
+              for (const line of lines) {
+                const unit =
+                  line.unit === 'm2' || line.unit === 'ml' || line.unit === 'buc'
+                    ? line.unit
+                    : 'lot';
+                const r = addManualLine(cur, genId, {
+                  category: line.stage === 'finishes' ? 'wall_finish' : 'other',
+                  description: `[Construcție] ${line.name}`,
+                  unit,
+                  quantity: unit === 'lot' ? 1 : line.qty,
+                  unitPriceMinor: unit === 'lot' ? line.totalMinor : line.unitPriceMinor,
+                  vatBp: cur.settings.defaultVatBp,
+                });
+                if (r.ok) cur = r.value;
+              }
+              return { ok: true, value: cur };
+            });
+            if (ok) {
+              setNotice({
+                tone: 'info',
+                text: `Devizul de construcție (${lines.length} linii) a fost trimis în Buget.`,
+              });
+              setConstructionModalOpen(false);
+            }
+          }}
+        />
+      ) : null}
 
       {confirm ? (
         <ConfirmDialog

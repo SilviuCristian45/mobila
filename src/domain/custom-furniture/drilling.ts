@@ -12,13 +12,7 @@ import { partBounds } from './assembly';
 export type DrillFace = 'face' | 'edge_left' | 'edge_right' | 'edge_front' | 'edge_back';
 
 export type DrillKind =
-  | 'hinge_cup'
-  | 'hinge_plate'
-  | 'minifix'
-  | 'dowel'
-  | 'shelf_pin_32'
-  | 'slide'
-  | 'handle';
+  'hinge_cup' | 'hinge_plate' | 'minifix' | 'dowel' | 'shelf_pin_32' | 'slide' | 'handle';
 
 export interface DrillHole {
   xMm: number;
@@ -84,9 +78,7 @@ function hingeYPositions(heightMm: number): number[] {
 /** Calculează harta completă de găurire Sistem 32, canale PFL și decupaje pentru toate plăcile ansamblului. */
 export function computeAssemblyDrillingMap(assembly: CustomAssembly): AssemblyDrillingMap {
   const panels: PanelDrillingPlan[] = [];
-  const hasGroovedBack = assembly.parts.some(
-    (p) => p.kind === 'back' && p.backMount === 'grooved',
-  );
+  const hasGroovedBack = assembly.parts.some((p) => p.kind === 'back' && p.backMount === 'grooved');
   const verticals = assembly.parts.filter((p) => p.kind === 'vertical');
   const horizontals = assembly.parts.filter((p) => p.kind === 'horizontal');
   const drawers = assembly.parts.filter((p) => p.kind === 'drawer');
@@ -101,10 +93,7 @@ export function computeAssemblyDrillingMap(assembly: CustomAssembly): AssemblyDr
         : p.kind === 'back' || p.kind === 'filler' || p.kind.startsWith('door_')
           ? p.heightMm
           : effW;
-    const widthMm =
-      p.kind === 'vertical' || p.kind === 'horizontal'
-        ? effD
-        : effW;
+    const widthMm = p.kind === 'vertical' || p.kind === 'horizontal' ? effD : effW;
 
     const holes: DrillHole[] = [];
     const grooves: GrooveSlot[] = [];
@@ -128,10 +117,42 @@ export function computeAssemblyDrillingMap(assembly: CustomAssembly): AssemblyDr
           const d1 = Math.min(37, Math.round(widthMm * 0.2));
           const d2 = Math.max(d1 + 64, widthMm - 37);
           holes.push(
-            { xMm: yLocal, yMm: d1, diameterMm: 5, depthMm: 11, face: 'face', kind: 'minifix', label: 'Tijă Minifix față' },
-            { xMm: yLocal, yMm: d1 + 32, diameterMm: 8, depthMm: 12, face: 'face', kind: 'dowel', label: 'Cep lemn Ø8 față' },
-            { xMm: yLocal, yMm: d2, diameterMm: 5, depthMm: 11, face: 'face', kind: 'minifix', label: 'Tijă Minifix spate' },
-            { xMm: yLocal, yMm: d2 - 32, diameterMm: 8, depthMm: 12, face: 'face', kind: 'dowel', label: 'Cep lemn Ø8 spate' },
+            {
+              xMm: yLocal,
+              yMm: d1,
+              diameterMm: 5,
+              depthMm: 11,
+              face: 'face',
+              kind: 'minifix',
+              label: 'Tijă Minifix față',
+            },
+            {
+              xMm: yLocal,
+              yMm: d1 + 32,
+              diameterMm: 8,
+              depthMm: 12,
+              face: 'face',
+              kind: 'dowel',
+              label: 'Cep lemn Ø8 față',
+            },
+            {
+              xMm: yLocal,
+              yMm: d2,
+              diameterMm: 5,
+              depthMm: 11,
+              face: 'face',
+              kind: 'minifix',
+              label: 'Tijă Minifix spate',
+            },
+            {
+              xMm: yLocal,
+              yMm: d2 - 32,
+              diameterMm: 8,
+              depthMm: 12,
+              face: 'face',
+              kind: 'dowel',
+              label: 'Cep lemn Ø8 spate',
+            },
           );
         } else {
           // Șir de 3 găuri Sistem 32 (±32 mm) pentru suport poliță reglabilă
@@ -141,8 +162,24 @@ export function computeAssemblyDrillingMap(assembly: CustomAssembly): AssemblyDr
             const yy = yLocal + dy;
             if (yy > 40 && yy < lengthMm - 40) {
               holes.push(
-                { xMm: yy, yMm: xFront, diameterMm: 5, depthMm: 10, face: 'face', kind: 'shelf_pin_32', label: 'Suport poliță S32' },
-                { xMm: yy, yMm: xBack, diameterMm: 5, depthMm: 10, face: 'face', kind: 'shelf_pin_32', label: 'Suport poliță S32' },
+                {
+                  xMm: yy,
+                  yMm: xFront,
+                  diameterMm: 5,
+                  depthMm: 10,
+                  face: 'face',
+                  kind: 'shelf_pin_32',
+                  label: 'Suport poliță S32',
+                },
+                {
+                  xMm: yy,
+                  yMm: xBack,
+                  diameterMm: 5,
+                  depthMm: 10,
+                  face: 'face',
+                  kind: 'shelf_pin_32',
+                  label: 'Suport poliță S32',
+                },
               );
             }
           }
@@ -157,8 +194,24 @@ export function computeAssemblyDrillingMap(assembly: CustomAssembly): AssemblyDr
         const slideY = Math.round(rb.minY - pb.minY + 37);
         if (slideY > 20 && slideY < lengthMm - 20) {
           holes.push(
-            { xMm: slideY, yMm: 37, diameterMm: 5, depthMm: 11, face: 'face', kind: 'slide', label: `Glisieră ${dr.name} (37 mm)` },
-            { xMm: slideY, yMm: Math.min(widthMm - 37, 37 + 128), diameterMm: 5, depthMm: 11, face: 'face', kind: 'slide', label: `Glisieră ${dr.name} (+128)` },
+            {
+              xMm: slideY,
+              yMm: 37,
+              diameterMm: 5,
+              depthMm: 11,
+              face: 'face',
+              kind: 'slide',
+              label: `Glisieră ${dr.name} (37 mm)`,
+            },
+            {
+              xMm: slideY,
+              yMm: Math.min(widthMm - 37, 37 + 128),
+              diameterMm: 5,
+              depthMm: 11,
+              face: 'face',
+              kind: 'slide',
+              label: `Glisieră ${dr.name} (+128)`,
+            },
           );
         }
       }
@@ -188,12 +241,60 @@ export function computeAssemblyDrillingMap(assembly: CustomAssembly): AssemblyDr
         const d2 = Math.max(d1 + 64, widthMm - 37);
         // Stânga & Dreapta: excentric Ø15 la 34 mm de capăt + cep Ø8 pe cant
         holes.push(
-          { xMm: 34, yMm: d1, diameterMm: 15, depthMm: 13, face: 'face', kind: 'minifix', label: 'Excentric Ø15 St-F' },
-          { xMm: 34, yMm: d2, diameterMm: 15, depthMm: 13, face: 'face', kind: 'minifix', label: 'Excentric Ø15 St-S' },
-          { xMm: 0, yMm: d1 + 32, diameterMm: 8, depthMm: 22, face: 'edge_left', kind: 'dowel', label: 'Cep cant St-F' },
-          { xMm: lengthMm - 34, yMm: d1, diameterMm: 15, depthMm: 13, face: 'face', kind: 'minifix', label: 'Excentric Ø15 Dr-F' },
-          { xMm: lengthMm - 34, yMm: d2, diameterMm: 15, depthMm: 13, face: 'face', kind: 'minifix', label: 'Excentric Ø15 Dr-S' },
-          { xMm: lengthMm, yMm: d1 + 32, diameterMm: 8, depthMm: 22, face: 'edge_right', kind: 'dowel', label: 'Cep cant Dr-F' },
+          {
+            xMm: 34,
+            yMm: d1,
+            diameterMm: 15,
+            depthMm: 13,
+            face: 'face',
+            kind: 'minifix',
+            label: 'Excentric Ø15 St-F',
+          },
+          {
+            xMm: 34,
+            yMm: d2,
+            diameterMm: 15,
+            depthMm: 13,
+            face: 'face',
+            kind: 'minifix',
+            label: 'Excentric Ø15 St-S',
+          },
+          {
+            xMm: 0,
+            yMm: d1 + 32,
+            diameterMm: 8,
+            depthMm: 22,
+            face: 'edge_left',
+            kind: 'dowel',
+            label: 'Cep cant St-F',
+          },
+          {
+            xMm: lengthMm - 34,
+            yMm: d1,
+            diameterMm: 15,
+            depthMm: 13,
+            face: 'face',
+            kind: 'minifix',
+            label: 'Excentric Ø15 Dr-F',
+          },
+          {
+            xMm: lengthMm - 34,
+            yMm: d2,
+            diameterMm: 15,
+            depthMm: 13,
+            face: 'face',
+            kind: 'minifix',
+            label: 'Excentric Ø15 Dr-S',
+          },
+          {
+            xMm: lengthMm,
+            yMm: d1 + 32,
+            diameterMm: 8,
+            depthMm: 22,
+            face: 'edge_right',
+            kind: 'dowel',
+            label: 'Cep cant Dr-F',
+          },
         );
       }
       if (hasGroovedBack && widthMm > 60 && p.role !== 'top') {
@@ -234,8 +335,24 @@ export function computeAssemblyDrillingMap(assembly: CustomAssembly): AssemblyDr
         const hY = isRight ? 35 : Math.max(35, widthMm - 35);
         const hX = Math.min(lengthMm - 100, Math.max(100, Math.round(lengthMm * 0.45)));
         holes.push(
-          { xMm: hX - 64, yMm: hY, diameterMm: 5, depthMm: p.thicknessMm, face: 'face', kind: 'handle', label: 'Mâner 128mm (1)' },
-          { xMm: hX + 64, yMm: hY, diameterMm: 5, depthMm: p.thicknessMm, face: 'face', kind: 'handle', label: 'Mâner 128mm (2)' },
+          {
+            xMm: hX - 64,
+            yMm: hY,
+            diameterMm: 5,
+            depthMm: p.thicknessMm,
+            face: 'face',
+            kind: 'handle',
+            label: 'Mâner 128mm (1)',
+          },
+          {
+            xMm: hX + 64,
+            yMm: hY,
+            diameterMm: 5,
+            depthMm: p.thicknessMm,
+            face: 'face',
+            kind: 'handle',
+            label: 'Mâner 128mm (2)',
+          },
         );
       }
     }
@@ -296,8 +413,26 @@ export function drillingMapToCncDxf(
   ];
 
   const out: string[] = [
-    '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
-    '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', String(layers.length),
+    '0',
+    'SECTION',
+    '2',
+    'HEADER',
+    '9',
+    '$INSUNITS',
+    '70',
+    '4',
+    '0',
+    'ENDSEC',
+    '0',
+    'SECTION',
+    '2',
+    'TABLES',
+    '0',
+    'TABLE',
+    '2',
+    'LAYER',
+    '70',
+    String(layers.length),
   ];
   for (const l of layers) {
     out.push('0', 'LAYER', '2', l.name, '70', '0', '62', String(l.color), '6', 'CONTINUOUS');
@@ -306,9 +441,22 @@ export function drillingMapToCncDxf(
 
   const pushLine = (layer: string, x1: number, y1: number, x2: number, y2: number) => {
     out.push(
-      '0', 'LINE', '8', layer,
-      '10', fmt(x1), '20', fmt(y1), '30', '0',
-      '11', fmt(x2), '21', fmt(y2), '31', '0',
+      '0',
+      'LINE',
+      '8',
+      layer,
+      '10',
+      fmt(x1),
+      '20',
+      fmt(y1),
+      '30',
+      '0',
+      '11',
+      fmt(x2),
+      '21',
+      fmt(y2),
+      '31',
+      '0',
     );
   };
   const pushCircle = (layer: string, cx: number, cy: number, r: number) => {
@@ -317,7 +465,22 @@ export function drillingMapToCncDxf(
   const pushText = (layer: string, x: number, y: number, h: number, txt: string) => {
     const clean = ascii(txt);
     if (!clean) return;
-    out.push('0', 'TEXT', '8', layer, '10', fmt(x), '20', fmt(y), '30', '0', '40', fmt(h), '1', clean);
+    out.push(
+      '0',
+      'TEXT',
+      '8',
+      layer,
+      '10',
+      fmt(x),
+      '20',
+      fmt(y),
+      '30',
+      '0',
+      '40',
+      fmt(h),
+      '1',
+      clean,
+    );
   };
 
   let offsetY = 0;

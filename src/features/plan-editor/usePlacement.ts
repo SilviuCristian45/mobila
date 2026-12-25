@@ -116,7 +116,14 @@ export function usePlacement(ctx: PlacementContext): {
         Math.max(60, 14 / view.zoom),
       );
       let n = 0;
-      const built = buildRoom(doc, preset, snap.anchor, () => `ghost${++n}`, undefined, activeLevelId);
+      const built = buildRoom(
+        doc,
+        preset,
+        snap.anchor,
+        () => `ghost${++n}`,
+        undefined,
+        activeLevelId,
+      );
       const found = built.ok ? analyzeGeometry(built.value.doc).issues : [];
       const interior = shape.map((p) => ({ x: p.x + snap.anchor.x, y: p.y + snap.anchor.y }));
       const axes = axesFromInteriorPolygon(interior, thicknessMm);
@@ -162,7 +169,18 @@ export function usePlacement(ctx: PlacementContext): {
       }
       return err === null;
     },
-    [doc.rooms, activeLevelId, addAndSelect, genId, session, view, size, autoFit, setNotice, setView],
+    [
+      doc.rooms,
+      activeLevelId,
+      addAndSelect,
+      genId,
+      session,
+      view,
+      size,
+      autoFit,
+      setNotice,
+      setView,
+    ],
   );
   /** Plasează camera din paletă cu centrul în `world`; dacă nu încape, spune de ce și nu creează nimic. */
   const dropAt = useCallback(

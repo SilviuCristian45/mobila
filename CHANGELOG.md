@@ -3,6 +3,7 @@
 Toate modificările notabile ale **RoomCraft** sunt documentate în acest fișier.
 
 Formatul urmează [Keep a Changelog](https://keepachangelog.com/ro/1.1.0/), iar proiectul respectă [Semantic Versioning 2.0.0](https://semver.org/):
+
 - **MAJOR (`X.0.0`)** — schimbări incompatibile de format/arhitectură sau rescrieri majore
 - **MINOR (`x.Y.0`)** — funcționalități noi compatibile înapoi
 - **PATCH (`x.y.Z`)** — remedieri de bug-uri și ajustări minore
@@ -10,6 +11,7 @@ Formatul urmează [Keep a Changelog](https://keepachangelog.com/ro/1.1.0/), iar 
 ## [Unreleased]
 
 ### Adăugat (Pachet DIY)
+
 - **Atelier Proiect — Debitare Multi-Corp & Etichete A4**: optimizare 2D comună pe coli pentru toate corpurile de mobilă la comandă din proiect (cu calcul al colilor economisite), export `CSV`/`XLSX` multi-corp și etichete printabile A4 cu direcția fibrei și diagrama canturilor (`0.4`/`2` mm).
 - **Audit automat DIY & Overlay Ergonomie 2D**: detectare offline de coliziuni 3D, uși blocate, zone de degajare ergonomice (overlay 2D verde/roșu), lumină naturală (`≥ 1:8`), confort scări (formula Blondel `2h + l`) și verificări practice (calorifere obturate, prize).
 - **Elevație perete 2D cotată**: vedere frontală per perete (fața stângă/dreaptă) cu goluri, benzi de finisaj, stereotomie plăci și tabel cu cotele exacte de montaj (`X` de la stânga, `H` față de podea), cu export `SVG` și Print/PDF.
@@ -24,6 +26,7 @@ Formatul urmează [Keep a Changelog](https://keepachangelog.com/ro/1.1.0/), iar 
 ## [1.0.0] — 2026-12-01
 
 ### Adăugat
+
 - **Multi-etaj real**: Subsol, Parter, Etaje și Mansardă cu elevații reale 3D, selector de niveluri în 2D, filtru pe etaj în 3D și fantomă semi-transparentă (onion-skin) a nivelului inferior.
 - **Bibliotecă procedurală extinsă (Exterior & Instalații MEP)**:
   - Uși exterioare (modernă, dublă cu sticlă, glisantă terasă, rustică), ferestre (standard 2 canate, panoramică, cu arcadă, bay window, mansardă/baie) și acoperișuri (2 ape, 4 ape, plat cu atic, 1 apă).

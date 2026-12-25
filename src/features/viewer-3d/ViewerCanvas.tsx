@@ -31,6 +31,10 @@ import { computeSunEnvironment, isLightFixtureRecipe } from './sunMath';
 
 const SELECT_COLOR = '#0f766e';
 
+function applyGlobalClipPlanes(renderer: THREE.WebGLRenderer, planes: THREE.Plane[]) {
+  renderer.clippingPlanes = planes;
+}
+
 const FOV = 45;
 const EXTERIOR_RECIPES = new Set([
   'foundation',
@@ -135,6 +139,8 @@ interface Props {
   shadows?: boolean;
   /** Mod plimbare la nivelul ochilor (1,65 m) cu W/A/S/D. */
   walkthrough?: boolean;
+  /** Secțiune 3D orizontală (Clipping Plane în metri, ex. 1.8 m; null = dezactivat). */
+  sectionCutHeightM?: number | null;
   /** Confirmă mutarea finală în mm la eliberarea mouse-ului. */
   onMoveCommit?: (objectId: string, delta: { dx: number; dy: number; dz: number }) => void;
   /** Modul activ al gizmo-ului 3D stil Unity: `move` (W) sau `scale` (R). */
@@ -251,13 +257,25 @@ function Scene({
   northDeg = 0,
   shadows = true,
   walkthrough = false,
+  sectionCutHeightM = null,
   onGizmoDraggingChange,
   theme,
 }: Props & {
   onGizmoDraggingChange: (dragging: boolean) => void;
   theme: ResolvedTheme;
 }) {
-  const { camera, size, invalidate } = useThree();
+  const { camera, gl, size, invalidate } = useThree();
+  useEffect(() => {
+    if (sectionCutHeightM != null && Number.isFinite(sectionCutHeightM)) {
+      applyGlobalClipPlanes(gl, [new THREE.Plane(new THREE.Vector3(0, -1, 0), sectionCutHeightM)]);
+    } else {
+      applyGlobalClipPlanes(gl, []);
+    }
+    invalidate();
+    return () => {
+      applyGlobalClipPlanes(gl, []);
+    };
+  }, [gl, sectionCutHeightM, invalidate]);
   useEffect(() => invalidate(), [theme, invalidate]); // randare la cerere: fundalul se schimbă odată cu tema
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const [gizmoDragging, setGizmoDragging] = useState(false);

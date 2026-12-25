@@ -169,7 +169,9 @@ describe('RoomCraft DIY Feature Pack (Multi-Corp, Audit, Elevație, DXF, Gol Sc�
     // Spotul nu trebuie să intre în coliziune cu patul
     expect(
       report.findings.some(
-        (f) => f.category === 'collision' && (f.objectId === oSpot.value.objectId || f.secondaryObjectId === oSpot.value.objectId),
+        (f) =>
+          f.category === 'collision' &&
+          (f.objectId === oSpot.value.objectId || f.secondaryObjectId === oSpot.value.objectId),
       ),
     ).toBe(false);
     expect(report.score).toBeLessThan(100);
@@ -203,12 +205,7 @@ describe('RoomCraft DIY Feature Pack (Multi-Corp, Audit, Elevație, DXF, Gol Sc�
     if (uop.ok) doc = uop.value;
 
     const outlet = itemById('elec.outlet');
-    const added = addObject(
-      doc,
-      outlet,
-      { position: { x: 1000, y: 200 }, levelId: parter },
-      gen,
-    );
+    const added = addObject(doc, outlet, { position: { x: 1000, y: 200 }, levelId: parter }, gen);
     expect(added.ok).toBe(true);
     if (!added.ok) return;
     doc = added.value.doc;

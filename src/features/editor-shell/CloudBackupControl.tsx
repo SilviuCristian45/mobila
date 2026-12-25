@@ -353,7 +353,9 @@ export function CloudBackupControl({
                   onClick={() => void handlePickFolder()}
                   data-testid="editor-pick-folder"
                 >
-                  {folderSupported ? 'Alege folder (Drive Desktop / OneDrive)' : 'Indisponibil în acest browser'}
+                  {folderSupported
+                    ? 'Alege folder (Drive Desktop / OneDrive)'
+                    : 'Indisponibil în acest browser'}
                 </Button>
               ) : (
                 <>

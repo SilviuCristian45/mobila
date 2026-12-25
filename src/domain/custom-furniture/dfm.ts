@@ -228,7 +228,12 @@ export function analyzeWorkshopDfm(assembly: CustomAssembly): WorkshopDfmReport 
     const effW = p.rotationDeg === 90 ? p.depthMm : p.widthMm;
     const effD = p.rotationDeg === 90 ? p.widthMm : p.depthMm;
 
-    if (p.kind === 'horizontal' || p.kind === 'vertical' || p.kind === 'back' || p.kind === 'filler') {
+    if (
+      p.kind === 'horizontal' ||
+      p.kind === 'vertical' ||
+      p.kind === 'back' ||
+      p.kind === 'filler'
+    ) {
       const lenA = p.kind === 'vertical' ? p.heightMm : effW;
       const lenB = p.kind === 'back' || p.kind === 'filler' ? p.heightMm : effD;
       totalWeightKg += computePanelWeightKg(lenA, lenB, p.thicknessMm, spec.family);

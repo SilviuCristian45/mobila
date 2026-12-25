@@ -71,10 +71,7 @@ export default function AboutPage() {
         </p>
         <ol className="mt-4 max-w-3xl space-y-4">
           {RELEASE_NOTES.map((rel) => (
-            <li
-              key={rel.version}
-              className="rounded-xl border border-stone-200 bg-surface p-4"
-            >
+            <li key={rel.version} className="rounded-xl border border-stone-200 bg-surface p-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="text-base font-semibold text-stone-900">
                   v{rel.version} — {rel.title}
@@ -111,18 +108,19 @@ export default function AboutPage() {
           </li>
           <li>
             <strong>Preferințe locale</strong> (<code>localStorage</code>): tema vizuală,
-            scurtăturile (<code>rc:shortcuts</code>), setările de autosave (<code>rc:autosave:…</code>
+            scurtăturile (<code>rc:shortcuts</code>), setările de autosave (
+            <code>rc:autosave:…</code>
             ), data ultimei copii de siguranță (<code>rc:backup:…</code>) și bifele listei de
             cumpărături DIY (<code>rc:diy-shopping:…</code>).
           </li>
           <li>
-            <strong>Fără cookie-uri de urmărire, fără analitice, fără reclame</strong>: în utilizarea
-            normală, aplicația rulează 100% local și nu face cereri către terți.
+            <strong>Fără cookie-uri de urmărire, fără analitice, fără reclame</strong>: în
+            utilizarea normală, aplicația rulează 100% local și nu face cereri către terți.
           </li>
           <li>
             <strong>Găzduire statică:</strong> fișierele aplicației sunt livrate static (Vercel); ca
-            orice server web, infrastructura de găzduire poate păstra jurnale tehnice standard (IP și
-            ora cererii).
+            orice server web, infrastructura de găzduire poate păstra jurnale tehnice standard (IP
+            și ora cererii).
           </li>
         </ul>
 
@@ -175,13 +173,13 @@ export default function AboutPage() {
           </p>
           <p>
             <strong>Google User Data Accessed:</strong> When you explicitly choose to connect the
-            optional Google Drive Backup feature, {APP_NAME} requests only the restricted,
-            per-file scope <code>drive.file</code> via Google Identity Services (client-side OAuth
-            2.0). Through this scope, the application accesses: (1) your Google account display name
-            and email address solely to show which account is connected in the UI, and (2) files
-            created by {APP_NAME} inside your dedicated <code>RoomCraft Backups</code> folder in
-            Google Drive. {APP_NAME} cannot view, list, read, or modify any other files in your
-            Google Drive.
+            optional Google Drive Backup feature, {APP_NAME} requests only the restricted, per-file
+            scope <code>drive.file</code> via Google Identity Services (client-side OAuth 2.0).
+            Through this scope, the application accesses: (1) your Google account display name and
+            email address solely to show which account is connected in the UI, and (2) files created
+            by {APP_NAME} inside your dedicated <code>RoomCraft Backups</code> folder in Google
+            Drive. {APP_NAME} cannot view, list, read, or modify any other files in your Google
+            Drive.
           </p>
           <p>
             <strong>How We Use Google User Data:</strong> Google Drive access is used exclusively to

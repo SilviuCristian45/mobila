@@ -107,16 +107,31 @@ function requiredClearanceMm(
   if (id.includes('wc') || id.includes('toilet') || id.includes('bidet')) {
     return { depthMm: 600, label: 'Degajare WC (60 cm)' };
   }
-  if (id.includes('sink') || id.includes('lavoar') || id.includes('basin') || id.includes('vanity')) {
+  if (
+    id.includes('sink') ||
+    id.includes('lavoar') ||
+    id.includes('basin') ||
+    id.includes('vanity')
+  ) {
     return { depthMm: 600, label: 'Degajare lavoar (60 cm)' };
   }
   if (id.includes('shower') || id.includes('bathtub') || id.includes('tub')) {
     return { depthMm: 600, label: 'Acces duș/cadă (60 cm)' };
   }
-  if (id.includes('wardrobe') || id.includes('dulap') || id.includes('closet') || obj.customAssembly) {
+  if (
+    id.includes('wardrobe') ||
+    id.includes('dulap') ||
+    id.includes('closet') ||
+    obj.customAssembly
+  ) {
     return { depthMm: 700, label: 'Deschidere uși mobilier (70 cm)' };
   }
-  if (cat.includes('bucatarie') || id.includes('kitchen') || id.includes('fridge') || id.includes('oven')) {
+  if (
+    cat.includes('bucatarie') ||
+    id.includes('kitchen') ||
+    id.includes('fridge') ||
+    id.includes('oven')
+  ) {
     return { depthMm: 900, label: 'Zonă lucru bucătărie (90 cm)' };
   }
   if (id.includes('radiator')) {
@@ -332,7 +347,8 @@ export function auditProject(
           roomId: room.id,
           title: `Fără fereastră în „${room.name}”`,
           detail: `Camera de locuit (${floorAreaM2.toFixed(1)} m²) nu are nicio fereastră pe pereții săi.`,
-          tip: 'Adaugă cel puțin o fereastră (ideal ≥ 1/8 din aria podelei, adică ' +
+          tip:
+            'Adaugă cel puțin o fereastră (ideal ≥ 1/8 din aria podelei, adică ' +
             `${(floorAreaM2 / 8).toFixed(2)} m² vitraj).`,
         });
       } else if (ratio < 0.125) {
@@ -350,7 +366,10 @@ export function auditProject(
 
     // Verificare practică DIY: prize în bucătărie / dormitor / living dacă există deja alte obiecte electrice în proiect
     const hasAnyElec = objs.some((o) => o.catalogItemId.startsWith('elec.'));
-    if (hasAnyElec && (room.type === 'kitchen' || room.type === 'bedroom' || room.type === 'living')) {
+    if (
+      hasAnyElec &&
+      (room.type === 'kitchen' || room.type === 'bedroom' || room.type === 'living')
+    ) {
       const outletsInRoom = (byLevel.get(room.levelId) ?? []).filter(
         (o) => o.catalogItemId === 'elec.outlet' && pointInPolygon(o.position, roomGeom.polygon),
       );

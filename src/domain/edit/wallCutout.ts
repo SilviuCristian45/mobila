@@ -89,10 +89,11 @@ export function cutWallOpeningForObject(
   const offsetMm = Math.max(minOff, Math.min(maxOff, Math.round(best.s)));
 
   const sillHeightMm =
-    kind === 'door'
-      ? 0
-      : Math.max(0, Math.min(wall.heightMm - 200, Math.round(obj.elevationMm)));
-  const heightMm = Math.max(200, Math.min(Math.round(obj.size.heightMm), wall.heightMm - sillHeightMm));
+    kind === 'door' ? 0 : Math.max(0, Math.min(wall.heightMm - 200, Math.round(obj.elevationMm)));
+  const heightMm = Math.max(
+    200,
+    Math.min(Math.round(obj.size.heightMm), wall.heightMm - sillHeightMm),
+  );
 
   const gap = doc.settings.openingGapMm;
   const wallOpenings = Object.values(doc.openings).filter((o) => o.wallId === wall.id);
@@ -131,7 +132,8 @@ export function cutWallOpeningForObject(
   // Aliniază obiectul 3D exact pe centrul golului din perete pentru suprapunere perfectă 2D/3D.
   const cx = Math.round(fp.frame.start.x + fp.frame.d.x * offsetMm);
   const cy = Math.round(fp.frame.start.y + fp.frame.d.y * offsetMm);
-  const wallAngleDeg = ((Math.round((Math.atan2(fp.frame.d.y, fp.frame.d.x) * 180) / Math.PI) % 360) + 360) % 360;
+  const wallAngleDeg =
+    ((Math.round((Math.atan2(fp.frame.d.y, fp.frame.d.x) * 180) / Math.PI) % 360) + 360) % 360;
   next.objects[objectId] = {
     ...obj,
     position: { x: cx, y: cy },

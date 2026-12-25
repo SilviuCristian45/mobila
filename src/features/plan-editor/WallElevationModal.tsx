@@ -46,7 +46,8 @@ export function WallElevationModal({
   };
 
   const handlePrint = () => {
-    const win = typeof window !== 'undefined' ? window.open('', '_blank', 'noopener,noreferrer') : null;
+    const win =
+      typeof window !== 'undefined' ? window.open('', '_blank', 'noopener,noreferrer') : null;
     if (!win) {
       handleDownloadSvg();
       return;
@@ -106,7 +107,12 @@ export function WallElevationModal({
             </label>
           </div>
           <div className="flex items-center gap-1.5">
-            <Button size="xs" variant="secondary" onClick={handleDownloadSvg} data-testid="elevation-download-svg">
+            <Button
+              size="xs"
+              variant="secondary"
+              onClick={handleDownloadSvg}
+              data-testid="elevation-download-svg"
+            >
               <IconDownload size={12} />
               SVG
             </Button>
@@ -133,7 +139,8 @@ export function WallElevationModal({
           </p>
           {elevation.objects.length === 0 ? (
             <p className="rounded-lg border border-stone-200 bg-surface-subtle p-2.5 text-xs text-stone-500">
-              Niciun obiect (mobilier, priză, calorifer) în apropierea acestei fețe. Încearcă și cealaltă față a peretelui.
+              Niciun obiect (mobilier, priză, calorifer) în apropierea acestei fețe. Încearcă și
+              cealaltă față a peretelui.
             </p>
           ) : (
             <div className="max-h-40 overflow-y-auto rounded-lg border border-stone-200">

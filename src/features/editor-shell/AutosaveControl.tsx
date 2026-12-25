@@ -83,9 +83,7 @@ export function AutosaveControl({
           }`}
         />
         <span className="hidden md:inline">
-          {state.autosaveEnabled
-            ? `Auto ${activeInterval?.short ?? ''}`.trim()
-            : 'Auto oprit'}
+          {state.autosaveEnabled ? `Auto ${activeInterval?.short ?? ''}`.trim() : 'Auto oprit'}
         </span>
       </button>
 
@@ -170,7 +168,9 @@ export function AutosaveControl({
               }}
               data-testid="save-now"
             >
-              {state.hasUnsavedChanges ? 'Salvează acum (Ctrl+S)' : 'Toate modificările sunt salvate'}
+              {state.hasUnsavedChanges
+                ? 'Salvează acum (Ctrl+S)'
+                : 'Toate modificările sunt salvate'}
             </Button>
             {state.lastSavedAt ? (
               <p className="text-center text-[10px] text-stone-500">

@@ -413,7 +413,11 @@ export function AxisGizmo3D({
             </mesh>
             {/* Vârf: con în modul `move`, cub solid în modul `scale` (identic cu Unity) */}
             <mesh
-              position={[0, isScale ? curShaftLen + cubeSize * 0.35 : curShaftLen + headH * 0.35, 0]}
+              position={[
+                0,
+                isScale ? curShaftLen + cubeSize * 0.35 : curShaftLen + headH * 0.35,
+                0,
+              ]}
               scale={active ? 1.18 : 1}
               renderOrder={1000}
               raycast={NO_RAYCAST}

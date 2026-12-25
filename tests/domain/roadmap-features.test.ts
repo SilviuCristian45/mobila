@@ -179,18 +179,30 @@ describe('Roadmap Epics 1–6 (multi-etaj, MEP, soare 3D, șabloane, planșe, de
       const parsed = ProjectDocumentSchema.safeParse(doc);
       expect(parsed.success, `Template ${tpl.id} schema failed`).toBe(true);
       const report = checkIntegrity(doc);
-      expect(report.valid, `Template ${tpl.id} integrity failed: ${report.errors.map((e) => e.message).join('; ')}`).toBe(true);
+      expect(
+        report.valid,
+        `Template ${tpl.id} integrity failed: ${report.errors.map((e) => e.message).join('; ')}`,
+      ).toBe(true);
     }
-    const house = PROJECT_TEMPLATES.find((t) => t.id === 'tpl-casa-p1')!.build('2026-01-01T00:00:00Z');
+    const house = PROJECT_TEMPLATES.find((t) => t.id === 'tpl-casa-p1')!.build(
+      '2026-01-01T00:00:00Z',
+    );
     expect(Object.keys(house.levels).length).toBe(2);
   });
 
   it('Epic 5: export planșe 2D SVG pe specialități + grupare buget pe cele 5 etape de șantier', () => {
-    const house = PROJECT_TEMPLATES.find((t) => t.id === 'tpl-casa-p1')!.build('2026-01-01T00:00:00Z');
+    const house = PROJECT_TEMPLATES.find((t) => t.id === 'tpl-casa-p1')!.build(
+      '2026-01-01T00:00:00Z',
+    );
     const geom = analyzeGeometry(house);
     const levelId = sortedLevels(house)[0]!.id;
 
-    for (const discipline of ['architecture', 'electrical', 'thermal_plumbing', 'furniture'] as const) {
+    for (const discipline of [
+      'architecture',
+      'electrical',
+      'thermal_plumbing',
+      'furniture',
+    ] as const) {
       const svg = buildArchitecturalSheetSvg(house, geom, { levelId, discipline, scale: 50 });
       expect(svg).toContain('<svg ');
       expect(svg).toContain('Scara de referință 1:50');
@@ -201,7 +213,9 @@ describe('Roadmap Epics 1–6 (multi-etaj, MEP, soare 3D, șabloane, planșe, de
     const stages = groupBudgetByStages(house, budget.lines);
     expect(stages.length).toBe(5);
     const stageGrossSum = stages.reduce((s, st) => s + st.grossMinor, 0);
-    const activeGrossSum = budget.lines.filter((l) => !l.excluded).reduce((s, l) => s + l.totals.grossMinor, 0);
+    const activeGrossSum = budget.lines
+      .filter((l) => !l.excluded)
+      .reduce((s, l) => s + l.totals.grossMinor, 0);
     expect(stageGrossSum).toBe(activeGrossSum);
     expect(stages.find((s) => s.stage === 'mep')!.lines.length).toBeGreaterThan(0);
   });
