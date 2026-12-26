@@ -5,7 +5,7 @@ export const APP_TAGLINE =
   'Studio de proiectare 2D/3D, amenajări interior & exterior, instalații, mobilă la comandă și buget.';
 
 /** Versiunea aplicației, injectată din `package.json` la build (Next.js `env`) cu fallback sincronizat. */
-export const APP_VERSION: string = process.env.NEXT_PUBLIC_APP_VERSION ?? '1.1.0';
+export const APP_VERSION: string = process.env.NEXT_PUBLIC_APP_VERSION ?? '1.1.1';
 
 export const APP_VERSION_LABEL = `v${APP_VERSION}`;
 
@@ -17,6 +17,16 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  {
+    version: '1.1.1',
+    date: '2026-12-26',
+    title: 'Aliniere magnetică 0°/90° la mutarea nodurilor & Balcoane',
+    highlights: [
+      'Aliniere magnetică pe axele X/Y la mutarea nodurilor cu ghidaje vizuale, pentru îndreptarea rapidă a pereților la 0°/90°.',
+      'Balcoane semirotunde, dreptunghiulare și deschise cu drag-and-drop, rotație cu R, redimensionare și închidere/deschidere cu geamuri dintr-un clic.',
+      'Lipire magnetică (weld) la unirea colțurilor și auto-ajustare a golurilor pe pereții scurți.',
+    ],
+  },
   {
     version: '1.1.0',
     date: '2026-12-25',

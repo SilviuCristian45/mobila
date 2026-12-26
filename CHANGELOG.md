@@ -10,6 +10,13 @@ Formatul urmează [Keep a Changelog](https://keepachangelog.com/ro/1.1.0/), iar 
 
 ## [Unreleased]
 
+## [1.1.1] — 2026-12-26
+
+### Adăugat & Remediat
+
+- **Aliniere magnetică 0°/90° și ghidaje vizuale la mutarea nodurilor**: tragerea unui nod aliniază automat pe X și Y cu pereții conectați (îndreptând pereții la drept, inclusiv în afara grilei) și secundar cu alte noduri de pe nivel, cu ghidaje punctate; `Shift` constrânge strict ortogonal, iar `Alt` permite poziționare liberă.
+- **Balcoane curbe, dreptunghiulare și deschise**: redimensionare, rotație cu `R`, drag-and-drop, închidere/deschidere cu geamuri panoramice dintr-un clic și lipire magnetică (weld) a nodurilor cu auto-ajustare a golurilor.
+
 ## [1.1.0] — 2026-12-25
 
 ### Adăugat (Desktop & Unelte pentru Meșteri)

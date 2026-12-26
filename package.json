@@ -1,6 +1,6 @@
 {
   "name": "roomcraft",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "RoomCraft — studio web 2D/3D de proiectare rezidențială, amenajări interior & exterior, instalații MEP, mobilă la comandă și buget.",
   "packageManager": "pnpm@10.34.9",
