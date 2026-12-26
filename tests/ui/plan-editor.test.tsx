@@ -259,6 +259,20 @@ describe('Plan 2D — mutarea nodurilor', () => {
     expect(docOf(session).nodes.n5!.x).toBe(7500);
   });
 
+  it('aliniază magnetic nodul la drept cu pereții conectați și afișează ghidajele în timpul tragerii', async () => {
+    const e = uiEnv();
+    const { session } = await openStudio(e);
+    const node = screen.getByTestId('node-n5');
+    // tragem ușor în afara axei Y=0 (45 mm abatere); nodul se lipește la Y=0 (perete drept)
+    dragTo(node, [7000, 0], [[7500, 45]], false);
+    expect(Number(screen.getByTestId('node-n5').getAttribute('cx'))).toBe(7500);
+    expect(Number(screen.getByTestId('node-n5').getAttribute('cy'))).toBe(0);
+    expect(screen.getByTestId('smart-guides-layer')).toBeTruthy();
+    fireEvent.pointerUp(svg(), ptr(7500, 45));
+    expect(docOf(session).nodes.n5).toMatchObject({ x: 7500, y: 0 });
+    expect(screen.queryByTestId('smart-guides-layer')).toBeNull();
+  });
+
   it('o poziție invalidă este semnalată în timpul tragerii și mutarea se anulează la eliberare', async () => {
     const e = uiEnv();
     const { session } = await openStudio(e);

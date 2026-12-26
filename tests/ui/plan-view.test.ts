@@ -6,6 +6,7 @@ import {
   nearestNode,
   polygonCentroid,
   readableAngleDeg,
+  snapNodePosition,
   snapToGrid,
   toScreen,
   toWorld,
@@ -80,6 +81,93 @@ describe('view: snap și etichete', () => {
         { x: 0, y: 2 },
       ]),
     ).toEqual({ x: 2, y: 1 });
+  });
+});
+
+describe('view: snapNodePosition (aliniere pereți la drept)', () => {
+  const base = {
+    orig: { x: 7200, y: 180 },
+    connected: [
+      { x: 4000, y: 0 },
+      { x: 7000, y: 3500 },
+    ],
+    others: [{ x: 1000, y: 2000 }],
+    nodeSnapRadiusMm: 80,
+    axisSnapTolMm: 100,
+    otherAxisSnapTolMm: 60,
+    strictOrtho: false,
+    freehand: false,
+  };
+
+  it('aliniază independent pe X și Y cu nodurile conectate (îndreaptă ambii pereți simultan)', () => {
+    const r = snapNodePosition({
+      ...base,
+      raw: { x: 7040, y: 35 },
+      gridPt: { x: 7000, y: 0 },
+    });
+    expect(r.pt).toEqual({ x: 7000, y: 0 });
+    expect(r.guides).toHaveLength(2);
+    expect(r.guides.every((g) => g.kind === 'wall')).toBe(true);
+  });
+
+  it('aliniază la coordonata exactă a nodului conectat chiar dacă nu e pe grilă', () => {
+    const r = snapNodePosition({
+      ...base,
+      connected: [
+        { x: 4000, y: 125 },
+        { x: 7035, y: 3500 },
+      ],
+      raw: { x: 7050, y: 140 },
+      gridPt: { x: 7100, y: 100 },
+    });
+    expect(r.pt).toEqual({ x: 7035, y: 125 });
+    expect(r.guides).toHaveLength(2);
+  });
+
+  it('păstrează un perete drept când nodul se trage pe direcția lui (doar o axă aliniată)', () => {
+    const r = snapNodePosition({
+      ...base,
+      raw: { x: 7500, y: 40 },
+      gridPt: { x: 7500, y: 0 },
+    });
+    expect(r.pt).toEqual({ x: 7500, y: 0 });
+    expect(r.guides).toHaveLength(1);
+    expect(r.guides[0]!.kind).toBe('wall');
+  });
+
+  it('cu Alt (freehand) dezactivează complet alinierea și ghidajele', () => {
+    const r = snapNodePosition({
+      ...base,
+      raw: { x: 7012.4, y: 15.6 },
+      gridPt: { x: 7000, y: 0 },
+      freehand: true,
+    });
+    expect(r.pt).toEqual({ x: 7012, y: 16 });
+    expect(r.guides).toHaveLength(0);
+  });
+
+  it('cu Shift pe un singur perete blochează strict 0°/90° și permite alinierea pe axa liberă', () => {
+    const r = snapNodePosition({
+      ...base,
+      connected: [{ x: 0, y: 0 }],
+      others: [{ x: 3500, y: 2000 }],
+      raw: { x: 3520, y: 400 },
+      gridPt: { x: 3500, y: 400 },
+      strictOrtho: true,
+    });
+    expect(r.pt).toEqual({ x: 3500, y: 0 });
+    expect(r.guides).toHaveLength(2);
+    expect(r.guides.map((g) => g.kind).sort()).toEqual(['align', 'wall']);
+  });
+
+  it('lipește direct de un alt nod neconectat când cursorul e în raza de snap', () => {
+    const r = snapNodePosition({
+      ...base,
+      raw: { x: 1030, y: 2020 },
+      gridPt: { x: 1000, y: 2000 },
+    });
+    expect(r.pt).toEqual({ x: 1000, y: 2000 });
+    expect(r.guides).toHaveLength(0);
   });
 });
 

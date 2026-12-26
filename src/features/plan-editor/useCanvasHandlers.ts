@@ -39,7 +39,14 @@ import type {
   Tool,
   WallDraft,
 } from './types';
-import { constrainOrtho, nearestNode, snapToGrid, toWorld, type View } from './view';
+import {
+  constrainOrtho,
+  nearestNode,
+  snapNodePosition,
+  snapToGrid,
+  toWorld,
+  type View,
+} from './view';
 
 export interface CanvasHandlersContext {
   svgRef: RefObject<SVGSVGElement | null>;
@@ -386,33 +393,46 @@ export function useCanvasHandlers(ctx: CanvasHandlersContext): CanvasHandlers {
         return;
       g.active = true;
       if (g.type === 'node') {
-        let to = snapPoint(e);
-        // Lipire magnetică de un alt nod existent pe același nivel (pentru unire / închidere ușoară de colțuri la balcon)
-        if (!e.altKey) {
-          const movingNode = doc.nodes[g.nodeId];
-          const w = worldOf(e);
-          const otherNodes = Object.values(doc.nodes).filter(
-            (n) => n.id !== g.nodeId && (!movingNode || n.levelId === movingNode.levelId),
-          );
-          const near = nearestNode(otherNodes, w, Math.max(80, SNAP_RADIUS_PX / view.zoom));
-          if (near) {
-            to = { x: near.x, y: near.y };
+        const w = worldOf(e);
+        const movingNode = doc.nodes[g.nodeId];
+        const connectedIds = new Set<string>();
+        const connected: Array<{ x: number; y: number }> = [];
+        for (const wall of Object.values(doc.walls)) {
+          if (wall.startNodeId === g.nodeId || wall.endNodeId === g.nodeId) {
+            const otherId = wall.startNodeId === g.nodeId ? wall.endNodeId : wall.startNodeId;
+            if (!connectedIds.has(otherId)) {
+              connectedIds.add(otherId);
+              const n = doc.nodes[otherId];
+              if (n) connected.push(n);
+            }
           }
         }
-        // Ținând Shift la tragerea unui nod, păstrăm pereții conectați perfect drepți (0° / 90°)
-        if (e.shiftKey) {
-          const connected = Object.values(doc.walls)
-            .filter((w) => w.startNodeId === g.nodeId || w.endNodeId === g.nodeId)
-            .map((w) => doc.nodes[w.startNodeId === g.nodeId ? w.endNodeId : w.startNodeId])
-            .filter((n): n is NonNullable<typeof n> => Boolean(n));
-          if (connected.length === 1) {
-            to = constrainOrtho(connected[0]!, to, true).pt;
-          } else if (connected.length > 1) {
-            const orig = doc.nodes[g.nodeId];
-            if (orig) to = constrainOrtho(orig, to, true).pt;
-          }
-        }
-        setDrag({ kind: 'node', nodeId: g.nodeId, to });
+        const others = Object.values(doc.nodes).filter(
+          (n) =>
+            n.id !== g.nodeId &&
+            !connectedIds.has(n.id) &&
+            (!movingNode || n.levelId === movingNode.levelId),
+        );
+        const axisSnapTolMm = ortho
+          ? Math.min(250, Math.max(15, 14 / view.zoom))
+          : Math.min(120, Math.max(10, 8 / view.zoom));
+        const otherAxisSnapTolMm = ortho
+          ? Math.min(200, Math.max(12, 10 / view.zoom))
+          : Math.min(90, Math.max(8, 6 / view.zoom));
+        const snapped = snapNodePosition({
+          raw: w,
+          gridPt: snapPoint(e),
+          orig: movingNode,
+          connected,
+          others,
+          nodeSnapRadiusMm: Math.max(80, SNAP_RADIUS_PX / view.zoom),
+          axisSnapTolMm,
+          otherAxisSnapTolMm,
+          strictOrtho: Boolean(e.shiftKey),
+          freehand: Boolean(e.altKey),
+        });
+        setSmartGuides?.(snapped.guides);
+        setDrag({ kind: 'node', nodeId: g.nodeId, to: snapped.pt });
       } else if (g.type === 'edge') {
         const w = worldOf(e);
         const along = (w.x - g.grab.x) * g.normal.x + (w.y - g.grab.y) * g.normal.y;

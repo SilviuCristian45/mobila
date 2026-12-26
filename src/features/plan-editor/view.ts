@@ -91,6 +91,176 @@ export function constrainOrtho(
   return { pt: to, axis: null };
 }
 
+export interface NodeSnapGuide {
+  from: Pt;
+  to: Pt;
+  kind: 'wall' | 'align';
+}
+
+export interface SnapNodeOptions {
+  /** Poziția brută a cursorului în lume (mm). */
+  raw: Pt;
+  /** Poziția rotunjită la grilă (mm). */
+  gridPt: Pt;
+  /** Poziția inițială a nodului tras (mm). */
+  orig?: Pt | null;
+  /** Nodurile legate direct prin pereți de nodul tras (prioritate maximă: aliniază pereții la 0°/90°). */
+  connected: readonly Pt[];
+  /** Celelalte noduri de pe același nivel, nelegate direct (pentru lipire nod-la-nod și aliniere secundară). */
+  others: readonly Pt[];
+  /** Raza de lipire directă pe un alt nod existent (mm). */
+  nodeSnapRadiusMm: number;
+  /** Toleranța de aliniere pe axele X/Y ale nodurilor conectate (mm). */
+  axisSnapTolMm: number;
+  /** Toleranța de aliniere pe axele X/Y ale celorlalte noduri de pe nivel (mm). */
+  otherAxisSnapTolMm: number;
+  /** Shift apăsat: constrânge strict la 0°/90°. */
+  strictOrtho: boolean;
+  /** Alt apăsat: dezactivează orice aliniere/lipire (poziționare liberă la mm). */
+  freehand: boolean;
+}
+
+/**
+ * Calculează poziția propusă a unui nod în timpul tragerii și ghidajele vizuale de aliniere:
+ * - cu Alt (`freehand`): mișcare liberă la mm, fără snap;
+ * - lângă un alt nod neconectat: lipire directă (weld / închidere colț);
+ * - aliniere magnetică independentă pe X și Y cu nodurile conectate (pereți perfect drepți la 0°/90°)
+ *   și, secundar, cu alte noduri de pe același nivel;
+ * - cu Shift (`strictOrtho`): blochează strict pe orizontală/verticală (față de nodul conectat sau poziția inițială).
+ */
+export function snapNodePosition(opts: SnapNodeOptions): {
+  pt: Pt;
+  guides: NodeSnapGuide[];
+} {
+  const {
+    raw,
+    gridPt,
+    orig,
+    connected,
+    others,
+    nodeSnapRadiusMm,
+    axisSnapTolMm,
+    otherAxisSnapTolMm,
+    strictOrtho,
+    freehand,
+  } = opts;
+
+  if (freehand) {
+    return { pt: { x: Math.round(raw.x), y: Math.round(raw.y) }, guides: [] };
+  }
+
+  // 1. Lipire magnetică directă pe un alt nod neconectat de pe același nivel (unire / închidere colțuri)
+  const near = nearestNode(others, raw, nodeSnapRadiusMm);
+  if (near) {
+    return { pt: { x: near.x, y: near.y }, guides: [] };
+  }
+
+  const findAxisSnap = (
+    coord: number,
+    axis: 'x' | 'y',
+    allowConnected: boolean,
+  ): { value: number; ref: Pt; kind: 'wall' | 'align' } | null => {
+    if (allowConnected && axisSnapTolMm > 0) {
+      let bestDist = axisSnapTolMm;
+      let bestRef: Pt | null = null;
+      for (const c of connected) {
+        const d = Math.abs(coord - c[axis]);
+        if (d <= bestDist) {
+          bestDist = d;
+          bestRef = c;
+        }
+      }
+      if (bestRef) return { value: bestRef[axis], ref: bestRef, kind: 'wall' };
+    }
+    if (otherAxisSnapTolMm > 0) {
+      let bestDist = otherAxisSnapTolMm;
+      let bestRef: Pt | null = null;
+      for (const o of others) {
+        const d = Math.abs(coord - o[axis]);
+        if (d <= bestDist) {
+          bestDist = d;
+          bestRef = o;
+        }
+      }
+      if (bestRef) return { value: bestRef[axis], ref: bestRef, kind: 'align' };
+    }
+    return null;
+  };
+
+  let pt: Pt = { x: gridPt.x, y: gridPt.y };
+  let xSnap: { ref: Pt; kind: 'wall' | 'align' } | null = null;
+  let ySnap: { ref: Pt; kind: 'wall' | 'align' } | null = null;
+
+  if (strictOrtho && connected.length === 1) {
+    // Un singur perete legat + Shift: blochează strict peretele la 0° sau 90° și permite alinierea capătului pe axa liberă
+    const c = connected[0]!;
+    const res = constrainOrtho(c, pt, true);
+    pt = res.pt;
+    if (res.axis === 'h') {
+      ySnap = { ref: c, kind: 'wall' };
+      const xs = findAxisSnap(raw.x, 'x', false);
+      if (xs) {
+        pt = { x: xs.value, y: pt.y };
+        xSnap = { ref: xs.ref, kind: xs.kind };
+      }
+    } else if (res.axis === 'v') {
+      xSnap = { ref: c, kind: 'wall' };
+      const ys = findAxisSnap(raw.y, 'y', false);
+      if (ys) {
+        pt = { x: pt.x, y: ys.value };
+        ySnap = { ref: ys.ref, kind: ys.kind };
+      }
+    }
+  } else {
+    // Aliniere magnetică independentă pe X și Y cu nodurile conectate (0°/90°) și alte noduri
+    const xs = findAxisSnap(raw.x, 'x', true);
+    if (xs) {
+      pt = { x: xs.value, y: pt.y };
+      xSnap = { ref: xs.ref, kind: xs.kind };
+    }
+    const ys = findAxisSnap(raw.y, 'y', true);
+    if (ys) {
+      pt = { x: pt.x, y: ys.value };
+      ySnap = { ref: ys.ref, kind: ys.kind };
+    }
+
+    // Cu Shift pe un colț cu ≥2 pereți, dacă niciuna dintre axe nu s-a lipit de un perete conectat,
+    // constrângem mișcarea strict ortogonal față de poziția inițială
+    if (strictOrtho && orig && !xSnap && !ySnap) {
+      const res = constrainOrtho(orig, pt, true);
+      pt = res.pt;
+    }
+  }
+
+  // Dacă poziția finală (ex. după snap la grilă sau Shift) aliniază exact un perete conectat, afișăm ghidajul
+  if (!xSnap) {
+    const exactX = connected.find((c) => c.x === pt.x && c.y !== pt.y);
+    if (exactX) xSnap = { ref: exactX, kind: 'wall' };
+  }
+  if (!ySnap) {
+    const exactY = connected.find((c) => c.y === pt.y && c.x !== pt.x);
+    if (exactY) ySnap = { ref: exactY, kind: 'wall' };
+  }
+
+  const guides: NodeSnapGuide[] = [];
+  const pad = 200;
+  if (xSnap) {
+    guides.push({
+      from: { x: pt.x, y: Math.min(pt.y, xSnap.ref.y) - pad },
+      to: { x: pt.x, y: Math.max(pt.y, xSnap.ref.y) + pad },
+      kind: xSnap.kind,
+    });
+  }
+  if (ySnap) {
+    guides.push({
+      from: { x: Math.min(pt.x, ySnap.ref.x) - pad, y: pt.y },
+      to: { x: Math.max(pt.x, ySnap.ref.x) + pad, y: pt.y },
+      kind: ySnap.kind,
+    });
+  }
+  return { pt, guides };
+}
+
 /** Cel mai apropiat nod aflat la cel mult `radiusMm` de `p`. */
 export function nearestNode<T extends Pt>(nodes: readonly T[], p: Pt, radiusMm: number): T | null {
   let best: T | null = null;
